@@ -16,44 +16,33 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # Mac runners are scarce. Checking code for macOS works on Linux, because only
+  # linking and running need a Mac.
   lint:
-    runs-on: macos-15
+    runs-on: ubuntu-latest
+    env:
+      CARGO_BUILD_TARGET: aarch64-apple-darwin
     steps:
       - uses: actions/checkout@v7
-      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
+      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy --target "$CARGO_BUILD_TARGET"
+      # The oldest supported version, as set in Cargo.toml.
+      - run: rustup toolchain install 1.93 --profile minimal --target "$CARGO_BUILD_TARGET"
       - uses: Swatinem/rust-cache@v2
-      - run: cargo fmt --check
-      - run: cargo clippy --all-targets --locked -- -D warnings
-      - run: cargo package --locked
-      - run: brew style Formula/undertone.rb
+      - run: cargo +stable fmt --check
+      - run: cargo +stable clippy --all-targets --locked -- -D warnings
+      - run: cargo +1.93 check --all-targets --locked
 
+  # Uses Core Audio, AppKit, codesign and the Mac's own voices and alert sounds.
   test:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, macos-26]
-        rust: [stable]
-        include:
-          # The oldest supported version, as set in Cargo.toml.
-          - os: macos-15
-            rust: "1.93"
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v7
-      - run: rustup toolchain install ${{ matrix.rust }} --profile minimal && rustup default ${{ matrix.rust }}
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --locked
+      - run: cargo package --locked
       - name: Build the app
         run: |
           cargo run --release --locked -- install --dir dist
           codesign --verify --strict dist/Undertone.app
           dist/Undertone.app/Contents/MacOS/undertone --version
-
-  homebrew:
-    # Installs what's on main, so it can't check a pull request.
-    if: github.event_name == 'push'
-    runs-on: macos-15
-    steps:
-      - run: brew tap ChefControl/undertone https://github.com/ChefControl/undertone
-      - run: brew install --HEAD ChefControl/undertone/undertone
-      - run: brew test --HEAD ChefControl/undertone/undertone
