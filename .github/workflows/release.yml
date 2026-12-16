@@ -12,7 +12,8 @@ env:
 
 jobs:
   app:
-    runs-on: macos-15
+    # CI tests on macOS 15, which has shorter queues, so releases cover 26.
+    runs-on: macos-26
     permissions:
       contents: write
     env:

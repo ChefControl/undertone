@@ -34,7 +34,7 @@ jobs:
 
   # Uses Core Audio, AppKit, codesign and the Mac's own voices and alert sounds.
   test:
-    runs-on: macos-26
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install stable --profile minimal && rustup default stable
