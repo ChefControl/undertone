@@ -7,6 +7,7 @@ talk back. Then it puts the volume back exactly where it was.
 
 It works with voice calls and dictation in the Claude desktop app, and with
 Spotify and Apple Music. Only voices lower the music. Chimes and alerts don't.
+You can have it listen to [other apps](#apps-to-listen-to) too.
 
 ## Install
 
@@ -44,8 +45,8 @@ macOS asks for three things:
 
 | Permission | Why |
 | --- | --- |
-| System audio recording | To hear when Claude speaks. Undertone listens to the Claude app only. |
-| Microphone | To hear when you talk. It's open only while Claude has it open. |
+| System audio recording | To hear when Claude speaks. Undertone listens only to the apps you choose. |
+| Microphone | To hear when you talk. It's open only while one of those apps has it open. |
 | Control of Spotify or Music | To change the volume. |
 
 macOS may ask again after an upgrade, because the app isn't signed with an Apple
@@ -58,6 +59,21 @@ lowering while you talk, or open Undertone at login. **Try it for 3 seconds**
 lowers the music so you can hear the difference.
 
 If you change the volume while the music is lowered, Undertone leaves it alone.
+
+### Apps to listen to
+
+Undertone starts with Claude only. Under **Apps to listen to** you can tick as
+many apps as you like. It offers ChatGPT, GitHub Copilot and Visual Studio Code
+if you have them, and **Other app…** adds any other.
+
+Undertone recognizes a voice by its sound, so an app needs no plugin. It has been
+used with real conversations in Claude only. If another app doesn't work, please
+[open an issue](https://github.com/ChefControl/undertone/issues).
+
+- **Any voice in a chosen app counts.** If you choose a browser, a video with
+  talking lowers the music too.
+- **For an agent in a terminal**, choose the terminal app. That covers sound from
+  the commands it runs.
 
 ## Privacy
 
@@ -83,8 +99,8 @@ microphone was used, but never what was said. It's in
 
 Claude doesn't announce when it starts speaking, so Undertone listens. It uses a
 [Core Audio process tap](https://developer.apple.com/documentation/coreaudio/capturing-system-audio-with-core-audio-taps)
-on the Claude app alone, so your music and your own voice aren't part of what it
-hears. For your side, it opens whichever microphone Claude is using.
+on each app you chose, so your music and your own voice aren't part of what it
+hears. For your side, it opens whichever microphone the app is using.
 
 macOS has its own voice detection for microphones. Undertone doesn't use it,
 because turning it on makes Bluetooth headphones go silent for about 1.5 seconds.
@@ -97,5 +113,5 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), whichever you prefer.
 
-Undertone is an independent project. It isn't affiliated with Anthropic, Spotify
-or Apple.
+Undertone is an independent project. It isn't affiliated with Anthropic,
+OpenAI, GitHub, Microsoft, Spotify or Apple.

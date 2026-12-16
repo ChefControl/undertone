@@ -1,4 +1,4 @@
-//! Decides when Claude is speaking and how loud the music should be.
+//! Decides when someone is speaking and how loud the music should be.
 //! No system calls here, so all of it can be tested.
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -34,10 +34,10 @@ impl SpeechGate {
         SpeechGate { hold: 1.6, ..SpeechGate::new() }
     }
 
-    /// For Claude's output. Alerts and chimes score up to about 0.87, and
+    /// For an app's output. Alerts and chimes score up to about 0.87, and
     /// speech passes 0.9 within about 0.2 s. After that the bar is lower, so
     /// the music doesn't bounce mid-sentence.
-    pub fn for_claude() -> Self {
+    pub fn for_app() -> Self {
         SpeechGate { start: 0.9, onset: 0.0, ..SpeechGate::new() }
     }
 
@@ -308,8 +308,8 @@ mod tests {
     }
 
     #[test]
-    fn claude_gate_starts_high_and_carries_on_lower() {
-        let mut g = SpeechGate::for_claude();
+    fn app_gate_starts_high_and_carries_on_lower() {
+        let mut g = SpeechGate::for_app();
         assert!(!g.update_voice(10.0, 0.85), "a chime");
         assert!(!g.update_voice(10.5, 0.85));
         assert!(g.update_voice(11.0, 0.92));

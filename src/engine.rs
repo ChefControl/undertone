@@ -1,9 +1,10 @@
 //! Ties listening, deciding and the music players together.
 
 use std::fs;
+use std::mem;
 use std::time::Instant;
 
-use crate::audio::{self, Listener, MicPermission, Streams, Target};
+use crate::audio::{self, Listener, MicListener, MicPermission, Processes, Streams, Target};
 use crate::duck::{self, Ducker, Player, SpeechGate};
 use crate::files::{log, rescue_path};
 use crate::player::{App, PLAYERS};
@@ -14,7 +15,7 @@ pub const LOOK_AROUND: f64 = 0.25;
 
 /// One side of the conversation.
 struct Talker {
-    name: &'static str,
+    name: String,
     gate: SpeechGate,
     talking: bool,
     since: f64,
@@ -22,7 +23,7 @@ struct Talker {
 }
 
 impl Talker {
-    fn new(name: &'static str, gate: SpeechGate) -> Self {
+    fn new(name: String, gate: SpeechGate) -> Self {
         Talker { name, gate, talking: false, since: 0.0, peak: 0.0 }
     }
 
@@ -45,27 +46,97 @@ impl Talker {
     }
 }
 
-/// A sound from Claude's app, which may or may not turn out to be speech.
+/// A sound from an app, which may or may not turn out to be speech.
 struct Sound {
     since: f64,
     speech: bool,
     best_score: f32,
 }
 
+/// One app to listen to.
+struct Source {
+    target: Target,
+    listener: Listener,
+    talker: Talker,
+    streams: Streams,
+    heard_anything: bool,
+    any_sound: SpeechGate,
+    sound: Option<Sound>,
+}
+
+impl Source {
+    fn new(target: Target) -> Self {
+        Source {
+            listener: Listener::new(target.clone()),
+            talker: Talker::new(target.name(), SpeechGate::for_app()),
+            target,
+            streams: Streams::default(),
+            heard_anything: false,
+            any_sound: SpeechGate::new(),
+            sound: None,
+        }
+    }
+
+    fn listen(&mut self, now: f64) {
+        let heard = self.listener.take_output();
+        self.heard_anything |= heard.1 > 0.0;
+        self.talker.update(now, heard);
+        self.note_other_sounds(now, heard);
+    }
+
+    /// Logs sounds that weren't taken for speech, to check none were missed.
+    fn note_other_sounds(&mut self, now: f64, (score, peak): (f32, f32)) {
+        let on = self.any_sound.update(now, peak);
+        let speech = self.talker.talking;
+        match &mut self.sound {
+            None if on => self.sound = Some(Sound { since: now, speech, best_score: score }),
+            Some(sound) if on => {
+                sound.speech |= speech;
+                sound.best_score = sound.best_score.max(score);
+            }
+            Some(sound) => {
+                if !sound.speech {
+                    let length = now - sound.since - self.any_sound.hold;
+                    let score = sound.best_score;
+                    log(&format!(
+                        "{}: ignored a {length:.1}s sound, voice score {score:.2}",
+                        self.talker.name
+                    ));
+                }
+                self.sound = None;
+            }
+            None => {}
+        }
+    }
+
+    fn look_around(&mut self, all: &Processes) {
+        let name = &self.talker.name;
+        if let Some(line) = self.listener.refresh(all) {
+            log(&format!("{name}: {line}"));
+        }
+        let streams = self.listener.streams();
+        if streams != self.streams {
+            let word = |open| if open { "open" } else { "closed" };
+            let (output, mic) = (word(streams.output_open), word(streams.mic_open));
+            log(&format!("{name}: output is {output}, mic is {mic}"));
+            self.streams = streams;
+        }
+    }
+}
+
 pub struct Engine {
     start: Instant,
-    listener: Listener,
-    claude: Talker,
+    /// What the command line asked for, instead of the apps in the settings.
+    only: Option<Target>,
+    processes: Processes,
+    sources: Vec<Source>,
+    mic: MicListener,
     you: Talker,
     players: Vec<Ducker<App>>,
     pub settings: Settings,
     mic_permission: MicPermission,
-    streams: Streams,
     test_until: f64,
     looked_around: f64,
-    heard_anything: bool,
-    any_sound: SpeechGate,
-    sound: Option<Sound>,
     /// Volumes in the rescue file.
     saved: Vec<Option<i32>>,
     /// Players already contacted since they opened.
@@ -73,25 +144,23 @@ pub struct Engine {
 }
 
 impl Engine {
-    pub fn new(target: Target, settings: Settings) -> Self {
+    pub fn new(only: Option<Target>, settings: Settings) -> Self {
         let players: Vec<_> =
             PLAYERS.iter().map(|&(name, id)| Ducker::new(App::new(name, id))).collect();
         let mut engine = Engine {
             start: Instant::now(),
-            listener: Listener::new(target),
-            claude: Talker::new("claude", SpeechGate::for_claude()),
-            you: Talker::new("you", SpeechGate::for_mic()),
+            only,
+            processes: Processes::default(),
+            sources: Vec::new(),
+            mic: MicListener::default(),
+            you: Talker::new("you".into(), SpeechGate::for_mic()),
             saved: vec![None; players.len()],
             greeted: vec![false; players.len()],
             players,
             settings,
             mic_permission: audio::mic_permission(),
-            streams: Streams::default(),
             test_until: 0.0,
             looked_around: f64::NEG_INFINITY,
-            heard_anything: false,
-            any_sound: SpeechGate::new(),
-            sound: None,
         };
         engine.rescue();
         engine
@@ -113,11 +182,10 @@ impl Engine {
             self.look_around();
         }
 
-        let heard = self.listener.take_output();
-        self.heard_anything |= heard.1 > 0.0;
-        self.claude.update(now, heard);
-        self.note_other_sounds(now, heard);
-        self.you.update(now, self.listener.take_mic().unwrap_or((0.0, 0.0)));
+        for source in &mut self.sources {
+            source.listen(now);
+        }
+        self.you.update(now, self.mic.take());
 
         let lower = self.settings.enabled && self.someone_talks(now);
         for d in &mut self.players {
@@ -126,13 +194,19 @@ impl Engine {
         self.save_rescue();
     }
 
+    fn speaker(&self) -> Option<&str> {
+        self.sources.iter().find(|s| s.talker.talking).map(|s| s.talker.name.as_str())
+    }
+
     fn someone_talks(&self, now: f64) -> bool {
-        self.claude.talking || self.you.talking || now < self.test_until
+        self.speaker().is_some() || self.you.talking || now < self.test_until
     }
 
     /// Nothing is playing, recording or fading, so ticks can be far apart.
     pub fn is_idle(&self) -> bool {
-        self.streams == Streams::default() && !self.someone_talks(self.now()) && !self.is_lowered()
+        self.sources.iter().all(|s| s.streams == Streams::default())
+            && !self.someone_talks(self.now())
+            && !self.is_lowered()
     }
 
     /// Whether any music is lowered or still on its way back up.
@@ -142,8 +216,10 @@ impl Engine {
 
     fn look_around(&mut self) {
         self.greet_players();
-        if let Some(line) = self.listener.refresh() {
-            log(&line);
+        self.pick_sources();
+        self.processes.refresh();
+        for source in &mut self.sources {
+            source.look_around(&self.processes);
         }
         let permission = audio::mic_permission();
         if permission != self.mic_permission {
@@ -153,20 +229,38 @@ impl Engine {
         let wanted = self.settings.enabled
             && self.settings.while_i_talk
             && permission == MicPermission::Granted;
-        if let Some(line) = self.listener.refresh_mic(wanted) {
+        let in_use = self.sources.iter().find_map(|s| s.listener.mic_in_use());
+        if let Some(line) = self.mic.follow(in_use.filter(|_| wanted)) {
             log(&line);
-        }
-        let streams = self.listener.streams();
-        if streams != self.streams {
-            let word = |open| if open { "open" } else { "closed" };
-            let (output, mic) = (word(streams.output_open), word(streams.mic_open));
-            log(&format!("claude's output is {output}, its mic is {mic}"));
-            self.streams = streams;
         }
     }
 
+    /// Whether the menu's choice of apps counts.
+    pub fn apps_can_change(&self) -> bool {
+        self.only.is_none()
+    }
+
+    /// Starts and stops listening as apps are chosen, leaving the others alone.
+    fn pick_sources(&mut self) {
+        let wanted: Vec<_> = match &self.only {
+            Some(target) => vec![target.clone()],
+            None => self.settings.apps.iter().cloned().map(Target::App).collect(),
+        };
+        if self.sources.iter().map(|s| &s.target).eq(&wanted) {
+            return;
+        }
+        let mut old = mem::take(&mut self.sources);
+        for target in wanted {
+            let kept = old.iter().position(|s| s.target == target);
+            let source = kept.map(|i| old.swap_remove(i)).unwrap_or_else(|| Source::new(target));
+            self.sources.push(source);
+        }
+        let names: Vec<_> = self.sources.iter().map(|s| s.talker.name.as_str()).collect();
+        log(&format!("apps to listen to: {}", names.join(", ")));
+    }
+
     /// The first message to a player is slow and may bring up a permission
-    /// prompt, so send it when the player opens, not when Claude starts talking.
+    /// prompt, so send it when the player opens, not when someone starts talking.
     fn greet_players(&mut self) {
         for (d, greeted) in self.players.iter_mut().zip(&mut self.greeted) {
             let running = d.player.is_running();
@@ -175,28 +269,6 @@ impl Engine {
                 log(&format!("{}: {}", d.player.name, if ok { "ready" } else { "no access" }));
             }
             *greeted = running;
-        }
-    }
-
-    /// Logs sounds that weren't taken for speech, to check none were missed.
-    fn note_other_sounds(&mut self, now: f64, (score, peak): (f32, f32)) {
-        let on = self.any_sound.update(now, peak);
-        let speech = self.claude.talking;
-        match &mut self.sound {
-            None if on => self.sound = Some(Sound { since: now, speech, best_score: score }),
-            Some(sound) if on => {
-                sound.speech |= speech;
-                sound.best_score = sound.best_score.max(score);
-            }
-            Some(sound) => {
-                if !sound.speech {
-                    let length = now - sound.since - self.any_sound.hold;
-                    let score = sound.best_score;
-                    log(&format!("ignored a {length:.1}s sound, voice score {score:.2}"));
-                }
-                self.sound = None;
-            }
-            None => {}
         }
     }
 
@@ -240,21 +312,27 @@ impl Engine {
         self.saved = originals;
     }
 
-    pub fn describe(&self) -> &'static str {
+    pub fn describe(&self) -> String {
+        let apps = match &self.sources[..] {
+            [one] => &one.talker.name,
+            _ => "your apps",
+        };
         if !self.settings.enabled {
-            "Off"
-        } else if self.claude.talking {
-            "Claude is speaking"
+            "Off".into()
+        } else if let Some(name) = self.speaker() {
+            format!("{name} is speaking")
         } else if self.you.talking {
-            "You're talking"
-        } else if !self.listener.is_listening() {
-            "Waiting for Claude to open"
+            "You're talking".into()
+        } else if self.sources.is_empty() {
+            "No apps chosen to listen to".into()
+        } else if !self.sources.iter().any(|s| s.listener.is_listening()) {
+            format!("Waiting for {apps} to open")
         } else if self.settings.while_i_talk && self.mic_permission == MicPermission::Denied {
-            "Listening to Claude only (microphone not allowed)"
-        } else if !self.heard_anything {
-            "Listening (no sound from Claude yet)"
+            format!("Listening to {apps} only (microphone not allowed)")
+        } else if !self.sources.iter().any(|s| s.heard_anything) {
+            format!("Listening (no sound from {apps} yet)")
         } else {
-            "Listening"
+            "Listening".into()
         }
     }
 

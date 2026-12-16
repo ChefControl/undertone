@@ -1,10 +1,12 @@
-//! Listens to the sound one app plays, through a Core Audio process tap, and
-//! notices when someone talks into the microphone that app is using.
+//! Listens to the sound apps play, through Core Audio process taps, and notices
+//! when someone talks into the microphone one of them is using.
 //! Audio stays in memory for about a second and is never stored.
 
+use std::collections::HashMap;
 use std::ffi::{CStr, c_void};
 use std::mem::size_of;
-use std::ptr::{NonNull, null, null_mut};
+use std::ptr::{NonNull, null};
+use std::sync::Arc;
 
 use block2::RcBlock;
 use objc2::rc::Retained;
@@ -15,12 +17,14 @@ use objc2_core_audio_types::{AudioBufferList, AudioTimeStamp};
 use objc2_core_foundation::{CFDictionary, CFString};
 use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString};
 
-use crate::voice::{self, VoiceDetector};
+use crate::apps;
+use crate::voice::{self, Ring, VoiceDetector};
 
-/// Which processes to listen to.
-#[derive(Debug, PartialEq)]
+/// Whose processes to listen to.
+#[derive(Clone, Debug, PartialEq)]
 pub enum Target {
-    BundlePrefix(String),
+    /// An app's bundle ID.
+    App(String),
     Pid(i32),
 }
 
@@ -101,23 +105,68 @@ fn read_list(object: AudioObjectID, mut addr: AudioObjectPropertyAddress) -> Vec
     }
 }
 
-impl Target {
-    fn find(&self) -> Vec<AudioObjectID> {
-        let mut found: Vec<_> = process_objects()
-            .into_iter()
-            .filter(|&p| match self {
-                Target::BundlePrefix(prefix) => read_string(p, kAudioProcessPropertyBundleID)
-                    .is_some_and(|id| id.starts_with(prefix.as_str())),
-                Target::Pid(pid) => read_u32(p, kAudioProcessPropertyPID) == Some(*pid as u32),
-            })
-            .collect();
+struct Process {
+    object: AudioObjectID,
+    pid: i32,
+    bundle_id: String,
+    owner: Option<String>,
+}
+
+/// Every process that uses audio.
+#[derive(Default)]
+pub struct Processes(HashMap<AudioObjectID, Process>);
+
+impl Processes {
+    /// Looks up new processes only, as this runs several times a second.
+    pub fn refresh(&mut self) {
+        let objects = process_objects();
+        self.0.retain(|object, _| objects.contains(object));
+        for object in objects {
+            self.0.entry(object).or_insert_with(|| {
+                let pid = read_u32(object, kAudioProcessPropertyPID).map_or(0, |pid| pid as i32);
+                let bundle_id = read_string(object, kAudioProcessPropertyBundleID);
+                Process {
+                    object,
+                    pid,
+                    bundle_id: bundle_id.unwrap_or_default(),
+                    owner: apps::owner(pid),
+                }
+            });
+        }
+    }
+
+    fn of(&self, target: &Target) -> Vec<AudioObjectID> {
+        let mut found: Vec<_> =
+            self.0.values().filter(|p| target.matches(p)).map(|p| p.object).collect();
         found.sort_unstable();
         found
     }
 }
 
+impl Target {
+    pub fn name(&self) -> String {
+        match self {
+            Target::App(app) => apps::name(app),
+            Target::Pid(pid) => format!("Process {pid}"),
+        }
+    }
+
+    fn matches(&self, process: &Process) -> bool {
+        // Started from a terminal, Undertone belongs to the terminal app. It must
+        // not take its own open microphone for that app's.
+        process.pid != std::process::id() as i32
+            && match self {
+                Target::App(app) => {
+                    apps::covers(app, &process.bundle_id)
+                        || process.owner.as_ref().is_some_and(|owner| apps::covers(app, owner))
+                }
+                Target::Pid(pid) => process.pid == *pid,
+            }
+    }
+}
+
 /// Runs on the real-time audio thread: no allocation, locks or logging.
-unsafe fn push_to(ring: &voice::Ring, input: NonNull<AudioBufferList>) {
+unsafe fn push_to(ring: &Ring, input: NonNull<AudioBufferList>) {
     unsafe {
         // The first stream is enough to hear a voice.
         let list = input.as_ref();
@@ -137,10 +186,15 @@ unsafe extern "C-unwind" fn on_audio(
     _input_time: NonNull<AudioTimeStamp>,
     _output: NonNull<AudioBufferList>,
     _output_time: NonNull<AudioTimeStamp>,
-    _client: *mut c_void,
+    ring: *mut c_void,
 ) -> i32 {
-    unsafe { push_to(&voice::CLAUDE, input) };
+    // Whoever started this stops it before letting go of the ring.
+    unsafe { push_to(&*ring.cast::<Ring>(), input) };
     0
+}
+
+fn client(ring: &Arc<Ring>) -> *mut c_void {
+    Arc::as_ptr(ring).cast_mut().cast()
 }
 
 struct Tap {
@@ -204,13 +258,13 @@ impl Tap {
                 AudioHardwareCreateAggregateDevice(settings, NonNull::from(&mut this.device)),
             )?;
             let rate = sample_rate(this.device).ok_or("can't read the tap's sample rate")?;
-            this.voice = Some(VoiceDetector::new(&voice::CLAUDE, rate, voice::CLAUDE_FAINT));
+            let voice = this.voice.insert(VoiceDetector::new(rate, voice::APP_FAINT));
             check(
                 "Attaching the listener",
                 AudioDeviceCreateIOProcID(
                     this.device,
                     Some(on_audio),
-                    null_mut(),
+                    client(&voice.ring),
                     NonNull::from(&mut this.proc_id),
                 ),
             )?;
@@ -237,7 +291,7 @@ impl Drop for Tap {
     }
 }
 
-/// The microphone the target app is recording from, opened only while it is.
+/// A microphone an app is recording from, opened only while it is.
 struct Mic {
     device: AudioObjectID,
     proc_id: AudioDeviceIOProcID,
@@ -246,19 +300,6 @@ struct Mic {
 
 fn input_address(selector: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
     AudioObjectPropertyAddress { mScope: kAudioObjectPropertyScopeInput, ..address(selector) }
-}
-
-unsafe extern "C-unwind" fn on_mic(
-    _device: AudioObjectID,
-    _now: NonNull<AudioTimeStamp>,
-    input: NonNull<AudioBufferList>,
-    _input_time: NonNull<AudioTimeStamp>,
-    _output: NonNull<AudioBufferList>,
-    _output_time: NonNull<AudioTimeStamp>,
-    _client: *mut c_void,
-) -> i32 {
-    unsafe { push_to(&voice::MIC, input) };
-    0
 }
 
 fn sample_rate(device: AudioObjectID) -> Option<f64> {
@@ -281,18 +322,15 @@ fn sample_rate(device: AudioObjectID) -> Option<f64> {
 impl Mic {
     fn open(device: AudioObjectID) -> Result<Mic, String> {
         let rate = sample_rate(device).ok_or("can't read its sample rate")?;
-        let mut this = Mic {
-            device,
-            proc_id: None,
-            voice: VoiceDetector::new(&voice::MIC, rate, voice::MIC_FAINT),
-        };
+        let mut this =
+            Mic { device, proc_id: None, voice: VoiceDetector::new(rate, voice::MIC_FAINT) };
         unsafe {
             check(
                 "Opening the microphone",
                 AudioDeviceCreateIOProcID(
                     device,
-                    Some(on_mic),
-                    null_mut(),
+                    Some(on_audio),
+                    client(&this.voice.ring),
                     NonNull::from(&mut this.proc_id),
                 ),
             )?;
@@ -346,31 +384,29 @@ pub fn ask_for_mic() {
     }
 }
 
+/// Listens to one app.
 pub struct Listener {
     target: Target,
     processes: Vec<AudioObjectID>,
     tap: Option<Tap>,
-    mic: Option<Mic>,
-    /// The mic last tried, so a failure isn't retried several times a second.
-    mic_device: Option<AudioObjectID>,
 }
 
 impl Listener {
     pub fn new(target: Target) -> Self {
-        Listener { target, processes: Vec::new(), tap: None, mic: None, mic_device: None }
+        Listener { target, processes: Vec::new(), tap: None }
     }
 
-    /// Follows the target as its processes come and go.
+    /// Follows the app as its processes come and go.
     /// Returns a line for the log when something changed.
-    pub fn refresh(&mut self) -> Option<String> {
-        let found = self.target.find();
+    pub fn refresh(&mut self, all: &Processes) -> Option<String> {
+        let found = all.of(&self.target);
         if found == self.processes {
             return None;
         }
         self.tap = None;
         self.processes = found;
         if self.processes.is_empty() {
-            return Some("target has no audio process".into());
+            return Some("no audio process".into());
         }
         Some(match Tap::new(&self.processes) {
             Ok(tap) => {
@@ -381,43 +417,11 @@ impl Listener {
         })
     }
 
-    /// Opens the target's microphone while the target has it open and `wanted`.
-    /// Returns a line for the log when something changed.
-    pub fn refresh_mic(&mut self, wanted: bool) -> Option<String> {
-        let device = self
-            .processes
-            .iter()
-            .filter(|&&p| wanted && read_u32(p, kAudioProcessPropertyIsRunningInput) == Some(1))
-            .find_map(|&p| {
-                read_list(p, input_address(kAudioProcessPropertyDevices)).first().copied()
-            });
-        if device == self.mic_device {
-            return None;
-        }
-        self.mic = None;
-        self.mic_device = device;
-        let Some(device) = device else { return Some("mic: stopped listening".into()) };
-        let name = read_string(device, kAudioObjectPropertyName).unwrap_or_default();
-        Some(match Mic::open(device) {
-            Ok(mic) => {
-                self.mic = Some(mic);
-                format!("mic: listening to {name}")
-            }
-            Err(e) => format!("mic: {name}: {e}"),
-        })
-    }
-
-    /// Voice score and loudest sample from the microphone since the last call.
-    /// `None` while it's closed.
-    pub fn take_mic(&mut self) -> Option<(f32, f32)> {
-        self.mic.as_mut().map(|mic| mic.voice.poll())
-    }
-
     pub fn is_listening(&self) -> bool {
         self.tap.is_some()
     }
 
-    /// Voice score and loudest sample from the target since the last call.
+    /// Voice score and loudest sample from the app since the last call.
     pub fn take_output(&mut self) -> (f32, f32) {
         let voice = self.tap.as_mut().and_then(|tap| tap.voice.as_mut());
         voice.map_or((0.0, 0.0), VoiceDetector::poll)
@@ -429,5 +433,48 @@ impl Listener {
             output_open: any(kAudioProcessPropertyIsRunningOutput),
             mic_open: any(kAudioProcessPropertyIsRunningInput),
         }
+    }
+
+    /// The microphone the app is recording from, if it is.
+    pub fn mic_in_use(&self) -> Option<AudioObjectID> {
+        self.processes
+            .iter()
+            .filter(|&&p| read_u32(p, kAudioProcessPropertyIsRunningInput) == Some(1))
+            .find_map(|&p| {
+                read_list(p, input_address(kAudioProcessPropertyDevices)).first().copied()
+            })
+    }
+}
+
+/// Listens to whichever microphone an app is using.
+#[derive(Default)]
+pub struct MicListener {
+    mic: Option<Mic>,
+    /// The mic last tried, so a failure isn't retried several times a second.
+    device: Option<AudioObjectID>,
+}
+
+impl MicListener {
+    /// Returns a line for the log when something changed.
+    pub fn follow(&mut self, device: Option<AudioObjectID>) -> Option<String> {
+        if device == self.device {
+            return None;
+        }
+        self.mic = None;
+        self.device = device;
+        let Some(device) = device else { return Some("mic: stopped listening".into()) };
+        let name = read_string(device, kAudioObjectPropertyName).unwrap_or_default();
+        Some(match Mic::open(device) {
+            Ok(mic) => {
+                self.mic = Some(mic);
+                format!("mic: listening to {name}")
+            }
+            Err(e) => format!("mic: {name}: {e}"),
+        })
+    }
+
+    /// Voice score and loudest sample since the last call, zero while closed.
+    pub fn take(&mut self) -> (f32, f32) {
+        self.mic.as_mut().map_or((0.0, 0.0), |mic| mic.voice.poll())
     }
 }

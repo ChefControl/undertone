@@ -12,6 +12,6 @@
 <key>LSMinimumSystemVersion</key><string>14.4</string>
 <key>LSUIElement</key><true/>
 <key>NSAppleEventsUsageDescription</key><string>Undertone changes the volume in your music player while someone is speaking.</string>
-<key>NSAudioCaptureUsageDescription</key><string>Undertone listens for Claude's voice so it can lower your music. Nothing is recorded.</string>
-<key>NSMicrophoneUsageDescription</key><string>Undertone notices when you talk to Claude so it can lower your music. Nothing is recorded.</string>
+<key>NSAudioCaptureUsageDescription</key><string>Undertone listens for the voices of the apps you choose so it can lower your music. Nothing is recorded.</string>
+<key>NSMicrophoneUsageDescription</key><string>Undertone notices when you talk to an app so it can lower your music. Nothing is recorded.</string>
 </dict></plist>

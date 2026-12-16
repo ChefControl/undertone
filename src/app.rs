@@ -12,10 +12,12 @@ use objc2_app_kit::*;
 use objc2_foundation::*;
 use objc2_service_management::{SMAppService, SMAppServiceStatus};
 
+use crate::apps::{self, VOICE_APPS};
 use crate::audio::{self, MicPermission, Target};
 use crate::bundle;
 use crate::engine::{Engine, LOOK_AROUND};
 use crate::files::{log, log_path};
+use crate::player;
 use crate::settings::{LEVELS, Settings};
 
 const TICK: f64 = 0.03;
@@ -34,7 +36,7 @@ struct Ui {
     levels: Vec<Retained<NSMenuItem>>,
     login: Retained<NSMenuItem>,
     /// What the menu shows now, so it's only redrawn when that changes.
-    shown: RefCell<Option<(&'static str, &'static str, Settings)>>,
+    shown: RefCell<Option<(String, &'static str, Settings)>>,
 }
 
 struct Ivars {
@@ -57,6 +59,14 @@ define_class!(
         }
     }
 
+    unsafe impl NSMenuDelegate for Controller {
+        /// Lists the apps each time the list opens, since apps come and go.
+        #[unsafe(method(menuNeedsUpdate:))]
+        fn menu_needs_update(&self, menu: &NSMenu) {
+            self.list_apps(menu);
+        }
+    }
+
     impl Controller {
         #[unsafe(method(toggle:))]
         fn toggle(&self, _s: &NSMenuItem) {
@@ -69,6 +79,27 @@ define_class!(
         #[unsafe(method(pickLevel:))]
         fn pick_level(&self, sender: &NSMenuItem) {
             self.change(|s| s.level = sender.tag());
+        }
+        #[unsafe(method(toggleApp:))]
+        fn toggle_app(&self, sender: &NSMenuItem) {
+            let app = sender.representedObject().and_then(|o| o.downcast::<NSString>().ok());
+            if let Some(app) = app {
+                let app = app.to_string();
+                self.change(|s| match s.apps.iter().position(|a| *a == app) {
+                    Some(i) => _ = s.apps.remove(i),
+                    None => s.apps.push(app),
+                });
+            }
+        }
+        #[unsafe(method(addApp:))]
+        fn add_app(&self, _s: &NSMenuItem) {
+            if let Some(app) = self.ask_for_app() {
+                self.change(|s| {
+                    if !s.apps.contains(&app) {
+                        s.apps.push(app);
+                    }
+                });
+            }
         }
         #[unsafe(method(toggleLogin:))]
         fn toggle_login(&self, _s: &NSMenuItem) {
@@ -153,9 +184,18 @@ impl Controller {
 
         let status = self.add(&menu, "Starting", None);
         line();
-        let enabled = self.add(&menu, "Lower music while Claude speaks", Some(sel!(toggle:)));
+        let enabled = self.add(&menu, "Lower music while apps speak", Some(sel!(toggle:)));
         let while_i_talk =
             self.add(&menu, "Lower music while I talk", Some(sel!(toggleWhileITalk:)));
+        let can_change = self.ivars().engine.borrow().apps_can_change();
+        let item = self.add(&menu, "Apps to listen to", None);
+        let apps = NSMenu::new(mtm);
+        // Without a submenu the item is greyed out.
+        if can_change {
+            apps.setDelegate(Some(ProtocolObject::from_ref(self)));
+            self.list_apps(&apps);
+            item.setSubmenu(Some(&apps));
+        }
         self.add(&menu, "Lower music to:", None);
         let levels = LEVELS
             .iter()
@@ -187,6 +227,59 @@ impl Controller {
         self.draw_login();
     }
 
+    fn list_apps(&self, menu: &NSMenu) {
+        let Ok(engine) = self.ivars().engine.try_borrow() else { return };
+        let chosen = engine.settings.apps.clone();
+        let offered = VOICE_APPS.into_iter().filter(|app| apps::is_installed(app));
+        let others = chosen.iter().map(String::as_str).filter(|app| !VOICE_APPS.contains(app));
+        // Keep a chosen app in the list after it's deleted, so it can be turned off.
+        let deleted = VOICE_APPS
+            .into_iter()
+            .filter(|app| !apps::is_installed(app) && chosen.iter().any(|c| c == app));
+
+        menu.removeAllItems();
+        for app in offered.chain(others).chain(deleted) {
+            let item = self.add(menu, &apps::name(app), Some(sel!(toggleApp:)));
+            unsafe { item.setRepresentedObject(Some(&NSString::from_str(app))) };
+            check(&item, chosen.iter().any(|c| c == app));
+        }
+        menu.addItem(&NSMenuItem::separatorItem(self.mtm()));
+        self.add(menu, "Other app…", Some(sel!(addApp:)));
+    }
+
+    /// Lets the user pick any app, and returns its bundle ID.
+    fn ask_for_app(&self) -> Option<String> {
+        let mtm = self.mtm();
+        let panel = NSOpenPanel::openPanel(mtm);
+        panel.setMessage(Some(&NSString::from_str("Choose an app that talks to you.")));
+        panel.setPrompt(Some(&NSString::from_str("Listen")));
+        panel.setDirectoryURL(Some(&NSURL::fileURLWithPath(&NSString::from_str("/Applications"))));
+        // The replacements need another framework, or can leave the window behind.
+        #[allow(deprecated)]
+        {
+            panel.setAllowedFileTypes(Some(&NSArray::from_retained_slice(&[NSString::from_str(
+                "app",
+            )])));
+            NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
+        }
+        if panel.runModal() != NSModalResponseOK {
+            return None;
+        }
+        let path = panel.URL()?.path()?.to_string();
+        let problem = match apps::bundle_id(&path) {
+            Some(app) if player::is_player(&app) => {
+                "That's the music Undertone lowers, so a song would lower itself."
+            }
+            Some(app) => return Some(app),
+            None => "It has no bundle ID, so Undertone can't recognize its sound.",
+        };
+        let alert = NSAlert::new(mtm);
+        alert.setMessageText(&NSString::from_str("Undertone can't listen to this app"));
+        alert.setInformativeText(&NSString::from_str(problem));
+        alert.runModal();
+        None
+    }
+
     fn draw_login(&self) {
         if let Some(ui) = self.ivars().ui.get() {
             check(&ui.login, opens_at_login());
@@ -196,7 +289,7 @@ impl Controller {
     fn draw(&self) {
         let Some(ui) = self.ivars().ui.get() else { return };
         let Ok(engine) = self.ivars().engine.try_borrow() else { return };
-        let settings = engine.settings;
+        let settings = &engine.settings;
         let text = engine.describe();
         let symbol = if !settings.enabled {
             "speaker.slash"
@@ -205,11 +298,11 @@ impl Controller {
         } else {
             "music.note"
         };
-        let wanted = Some((text, symbol, settings));
+        let wanted = Some((text.clone(), symbol, settings.clone()));
         if *ui.shown.borrow() == wanted {
             return;
         }
-        ui.status.setTitle(&NSString::from_str(text));
+        ui.status.setTitle(&NSString::from_str(&text));
         check(&ui.enabled, settings.enabled);
         check(&ui.while_i_talk, settings.while_i_talk);
         for item in &ui.levels {
@@ -242,7 +335,7 @@ impl Controller {
 }
 
 /// Runs the app until it's quit.
-pub fn run(target: Target) {
+pub fn run(target: Option<Target>) {
     let mtm = MainThreadMarker::new().expect("starts on the main thread");
     log(&format!("started, version {}", env!("CARGO_PKG_VERSION")));
     let handler = on_signal as extern "C" fn(i32) as libc::sighandler_t;

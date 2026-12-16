@@ -1,8 +1,9 @@
-//! Tells talking from other sound, both in Claude's output and in the mic.
+//! Tells talking from other sound, both in an app's output and in the mic.
 //!
 //! macOS has its own voice detection for mics, but turning it on restarts the output
 //! device for echo cancellation. Bluetooth headphones go silent for 1.5 s.
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering::*};
 
 use earshot::Detector;
@@ -15,9 +16,6 @@ pub struct Ring {
     samples: [AtomicU32; RING],
     written: AtomicUsize,
 }
-
-pub static CLAUDE: Ring = Ring::new();
-pub static MIC: Ring = Ring::new();
 
 impl Ring {
     const fn new() -> Self {
@@ -41,13 +39,14 @@ const RATE: f64 = 16_000.0;
 const FRAME: usize = 256;
 /// Fainter voices in the mic, about -40 dBFS, are probably across the room.
 pub const MIC_FAINT: f32 = 0.01;
-/// Claude's output has no background noise, so quiet speech counts too.
-pub const CLAUDE_FAINT: f32 = 0.003;
+/// An app's output has no background noise, so quiet speech counts too.
+pub const APP_FAINT: f32 = 0.003;
 /// The detector takes hiss for a voice until it has heard about 15 frames.
 const WARM_UP: u32 = 20;
 
 pub struct VoiceDetector {
-    ring: &'static Ring,
+    /// Shared with the audio thread.
+    pub ring: Arc<Ring>,
     faint: f32,
     detector: Box<Detector>,
     read: usize,
@@ -63,12 +62,12 @@ pub struct VoiceDetector {
 }
 
 impl VoiceDetector {
-    pub fn new(ring: &'static Ring, rate: f64, faint: f32) -> Self {
+    pub fn new(rate: f64, faint: f32) -> Self {
         VoiceDetector {
-            ring,
+            ring: Arc::new(Ring::new()),
             faint,
             detector: Detector::default_boxed(),
-            read: ring.written.load(Acquire),
+            read: 0,
             ratio: (rate / RATE).max(1.0),
             phase: 0.0,
             sum: 0.0,
@@ -139,18 +138,16 @@ mod tests {
     use super::*;
     use crate::duck::SpeechGate;
 
-    static SPARE: Ring = Ring::new();
-
     /// Share of 16 ms frames judged to be talking.
     fn talking(rate: f64, samples: &[f32]) -> f64 {
-        let mut d = VoiceDetector::new(&MIC, rate, MIC_FAINT);
+        let mut d = VoiceDetector::new(rate, MIC_FAINT);
         let scores: Vec<f32> = samples.iter().filter_map(|&s| d.feed(s)).collect();
         scores.iter().filter(|&&v| v >= 0.5).count() as f64 / scores.len() as f64
     }
 
     /// Whether the whole chain would ever lower the music.
     fn would_dip(rate: f64, samples: &[f32]) -> bool {
-        let mut d = VoiceDetector::new(&MIC, rate, MIC_FAINT);
+        let mut d = VoiceDetector::new(rate, MIC_FAINT);
         let mut gate = SpeechGate::for_mic();
         let mut t = 10.0;
         samples.iter().filter_map(|&s| d.feed(s)).any(|score| {
@@ -183,11 +180,11 @@ mod tests {
             .collect()
     }
 
-    /// Seconds until Claude's side would lower the music, after two seconds of
+    /// Seconds until an app's side would lower the music, after two seconds of
     /// silence to start with, as in a session that's already open.
-    fn claude_dips_after(samples: &[f32]) -> Option<f64> {
-        let mut d = VoiceDetector::new(&CLAUDE, 48_000.0, CLAUDE_FAINT);
-        let mut gate = SpeechGate::for_claude();
+    fn app_dips_after(samples: &[f32]) -> Option<f64> {
+        let mut d = VoiceDetector::new(48_000.0, APP_FAINT);
+        let mut gate = SpeechGate::for_app();
         let padded = std::iter::repeat_n(0.0, 96_000)
             .chain(samples.iter().copied())
             .chain(std::iter::repeat_n(0.0, 24_000));
@@ -204,16 +201,16 @@ mod tests {
     }
 
     #[test]
-    fn claude_side_dips_for_speech() {
+    fn app_side_dips_for_speech() {
         let speech = say(48_000);
         let first = speech.iter().position(|s| s.abs() > 0.01).unwrap() as f64 / 48_000.0;
-        let after = claude_dips_after(&speech).expect("speech lowers the music") - first;
+        let after = app_dips_after(&speech).expect("speech lowers the music") - first;
         println!("INFO speech noticed {after:.2}s after it starts");
         assert!(after < 0.35);
     }
 
     #[test]
-    fn claude_side_ignores_alerts_and_chimes() {
+    fn app_side_ignores_alerts_and_chimes() {
         let mut wrong = Vec::new();
         for entry in std::fs::read_dir("/System/Library/Sounds").unwrap() {
             let from = entry.unwrap().path();
@@ -225,7 +222,7 @@ mod tests {
                 .status()
                 .unwrap();
             assert!(ok.success());
-            let dips = claude_dips_after(&read_wav(&to));
+            let dips = app_dips_after(&read_wav(&to));
             let _ = std::fs::remove_file(&to);
             // Glass rings so much like a vowel that it passes for one.
             if dips.is_some() && name != "Glass" {
@@ -242,7 +239,7 @@ mod tests {
                         0.2 * (w.sin() + 0.3 * (2.0 * w).sin()) * (-t * 6.0 / length).exp()
                     })
                     .collect();
-                if let Some(t) = claude_dips_after(&chime) {
+                if let Some(t) = app_dips_after(&chime) {
                     wrong.push(format!("{notes:?} x {length}s after {t:.2}s"));
                 }
             }
@@ -286,7 +283,7 @@ mod tests {
 
     #[test]
     fn score_clears_when_the_audio_stops_coming() {
-        let mut d = VoiceDetector::new(&SPARE, 48_000.0, CLAUDE_FAINT);
+        let mut d = VoiceDetector::new(48_000.0, APP_FAINT);
         d.score = 0.95;
         assert_eq!(d.poll().0, 0.95);
         (0..10).for_each(|_| _ = d.poll());
@@ -295,10 +292,10 @@ mod tests {
 
     #[test]
     fn ring_mixes_to_mono_and_survives_overflow() {
-        let mut d = VoiceDetector::new(&MIC, 48_000.0, MIC_FAINT);
-        MIC.push(&[0.2, 0.4, -0.6, -0.2], 2);
+        let mut d = VoiceDetector::new(48_000.0, MIC_FAINT);
+        d.ring.push(&[0.2, 0.4, -0.6, -0.2], 2);
         assert!((d.poll().1 - 0.4).abs() < 1e-6);
-        MIC.push(&vec![0.1; RING * 2], 1);
+        d.ring.push(&vec![0.1; RING * 2], 1);
         assert!((d.poll().1 - 0.1).abs() < 1e-6);
         assert_eq!(d.poll().1, 0.0);
     }
