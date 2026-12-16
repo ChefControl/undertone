@@ -55,6 +55,8 @@ again. It needs Chrome, Node and ffmpeg.
    `cargo check` to update `Cargo.lock`.
 2. Move the notes in `CHANGELOG.md` from "Unreleased" to the new version.
 3. Commit, then tag and push: `git tag v1.2.3 && git push origin main v1.2.3`.
+4. Once it's released, run the Homebrew workflow by hand to check the install:
+   `gh workflow run homebrew.yml`.
 
 The release workflow tests, builds an app for Apple silicon and Intel, and
 publishes it on GitHub. If the repository variable `PUBLISH_CRATE` is `true`, it

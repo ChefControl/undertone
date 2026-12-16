@@ -1,7 +1,7 @@
 name: Homebrew
 
-# Installs what's on main, so it can't check a pull request. It needs a Mac,
-# so it only runs when the formula changes, or by hand.
+# A formula change installs what's on main. Run by hand, it installs the latest
+# release, as users do. It needs a Mac, so it doesn't run on every push.
 on:
   push:
     branches: [main]
@@ -14,8 +14,10 @@ permissions:
 jobs:
   install:
     runs-on: macos-15
+    env:
+      HEAD: ${{ github.event_name == 'push' && '--HEAD' || '' }}
     steps:
       - run: brew tap ChefControl/undertone https://github.com/ChefControl/undertone
       - run: brew style ChefControl/undertone/undertone
-      - run: brew install --HEAD ChefControl/undertone/undertone
-      - run: brew test --HEAD ChefControl/undertone/undertone
+      - run: brew install ${HEAD:+"$HEAD"} ChefControl/undertone/undertone
+      - run: brew test ${HEAD:+"$HEAD"} ChefControl/undertone/undertone
