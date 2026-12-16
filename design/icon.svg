@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Undertone</title>
+  <defs>
+    <path id="tile" d="M388 100H636C741 100 793 100 846 138C862 149 875 162 886 178C924 231 924 283 924 388V636C924 741 924 793 886 846C875 862 862 875 846 886C793 924 741 924 636 924H388C283 924 231 924 178 886C162 875 149 862 138 846C100 793 100 741 100 636V388C100 283 100 231 138 178C149 162 162 149 178 138C231 100 283 100 388 100Z"/>
+    <linearGradient id="butter" x1=".35" y1="0" x2=".55" y2="1">
+      <stop stop-color="#ffe885"/>
+      <stop offset=".58" stop-color="#ffce49"/>
+      <stop offset="1" stop-color="#ffa321"/>
+    </linearGradient>
+    <linearGradient id="lip" x2="0" y2="1">
+      <stop stop-color="#fff6c2"/>
+      <stop offset=".4" stop-color="#ffcf4a"/>
+      <stop offset="1" stop-color="#dd7716"/>
+    </linearGradient>
+    <linearGradient id="record" x1=".35" y1="0" x2=".6" y2="1">
+      <stop stop-color="#373330"/>
+      <stop offset=".6" stop-color="#211d1a"/>
+      <stop offset="1" stop-color="#110e0d"/>
+    </linearGradient>
+    <linearGradient id="label" x1=".4" y1="0" x2=".6" y2="1">
+      <stop stop-color="#ff7847"/>
+      <stop offset=".55" stop-color="#ff5232"/>
+      <stop offset="1" stop-color="#ed361b"/>
+    </linearGradient>
+    <linearGradient id="ivory" x1="0" y1=".3" x2=".8" y2="1">
+      <stop stop-color="#fffcf0"/>
+      <stop offset=".65" stop-color="#fff5da"/>
+      <stop offset="1" stop-color="#e7c995"/>
+    </linearGradient>
+    <filter id="lift" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="13"/>
+    </filter>
+    <g id="shine">
+      <path d="M-312 -81A322 322 0 0 1 -222 -233L-155 -163A225 225 0 0 0 -218 -57Z" fill="#fff3da" opacity=".21"/>
+      <path d="M-316 -61L-221 -43L-222 -31L-319 -43Z" fill="#fff3da" opacity=".28"/>
+      <path d="M-289 -111A310 310 0 0 1 -194 -242M-170 -259L-162 -264" fill="none" stroke="#fffae9" stroke-width="11" stroke-linecap="round"/>
+    </g>
+    <path id="eye" d="M34 -30L4 -13L38 -4C41 78 -36 93 -38 1C-40 -61 14 -83 34 -30Z"/>
+  </defs>
+  <use href="#tile" fill="url(#lip)"/>
+  <use href="#tile" transform="translate(8 8) scale(.984375)" fill="url(#butter)"/>
+  <circle cx="505" cy="516" r="342" fill="#bc520a" opacity=".55" filter="url(#lift)"/>
+  <g transform="translate(503 490) rotate(-12)">
+    <circle cy="10" r="340" fill="#130f0d"/>
+    <circle r="337" fill="url(#record)" stroke="#211d1a" stroke-width="7"/>
+    <g fill="none" stroke="#776b5f" stroke-opacity=".45" stroke-width="4">
+      <circle r="246"/><circle r="267"/><circle r="288"/><circle r="309"/>
+    </g>
+    <use href="#shine"/>
+    <use href="#shine" transform="rotate(180)" opacity=".7"/>
+    <circle r="221" fill="url(#label)"/>
+    <circle r="207" fill="none" stroke="#211d1a" stroke-width="6"/>
+    <g fill="#211d1a">
+      <use href="#eye" transform="translate(-61 -36) rotate(6)"/>
+      <use href="#eye" transform="translate(69 -36) rotate(6)"/>
+      <ellipse cx="7" cy="78" rx="57" ry="51"/>
+    </g>
+    <g fill="none" stroke="#211d1a" stroke-linecap="round">
+      <path d="M-112 -104Q-86 -138 -55 -124M41 -126Q77 -142 101 -114" stroke-width="15"/>
+      <path d="M-139 43L-128 25M-114 43L-103 25M119 43L130 25M144 43L155 25" stroke-width="9"/>
+    </g>
+  </g>
+  <g transform="translate(618 736) rotate(-11)" stroke="#211d1a" stroke-width="18" stroke-linejoin="round" stroke-linecap="round" fill="url(#ivory)">
+    <path d="M-64 50C-97 24 -131 -44 -106 -71Q-93 -88 -64 -83L-72 -173C-76 -249 2 -250 5 -182L10 -92Q54 -107 67 -69C109 -74 129 -40 114 5Q98 49 59 69Q-9 93 -64 50Z"/>
+    <path d="M-64 -83C-10 -74 1 -38 -22 -26L-53 -35M-26 -26Q1 -15 -9 22M10 -92L12 -65M67 -69L64 -42" fill="none" stroke-width="14"/>
+    <path d="M-75 65C-60 32 83 38 87 72C91 110 50 121 -1 121C-56 121 -91 104 -75 65Z"/>
+  </g>
+</svg>

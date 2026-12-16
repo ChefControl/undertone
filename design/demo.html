@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=1200">
+<title>Undertone</title>
+<style>
+  html,body { margin:0; background:#ffda68 }
+  svg { display:block; font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif }
+  text { font-variant-numeric:tabular-nums }
+</style>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="675" viewBox="0 0 1200 675" role="img" aria-labelledby="title desc">
+<title id="title">Undertone</title>
+<desc id="desc">Music stays at 66 for a Claude chime. It dips to 40 while Claude speaks and while you talk, then returns to 66 each time.</desc>
+<g id="backdrop"></g>
+<g id="stage"></g>
+</svg>
+<script>
+'use strict';
+window.DURATION = 12;
+const ink='#211d1a', paper='#fff9e9', red='#ff5333', sun='#ffda68', grey='#696761';
+const loop=(n,fn)=>Array.from({length:n},(_,i)=>fn(i)).join('');
+const {sin,cos,PI}=Math;
+const clamp=x=>Math.max(0,Math.min(1,x));
+const ease=x=>clamp(x)**2*(3-2*clamp(x));
+const lerp=(a,b,x)=>a+(b-a)*x;
+const group=(transform,body)=>`<g transform="${transform}">${body}</g>`;
+const at=(x,y,body,angle=0,scale=1)=>group(`translate(${x} ${y}) rotate(${angle}) scale(${scale})`,body);
+const path=(d,fill=ink,w=0,c=ink)=>`<path d="${d}" fill="${fill}" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+const line=(d,width=3,color=ink)=>path(d,'none',width,color);
+const oval=(x,y,rx,ry,fill=ink,w=0,c=ink)=>`<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="${fill}" stroke="${c}" stroke-width="${w}"/>`;
+const box=(x,y,w,h,r,fill)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${fill}"/>`;
+const text=(x,y,s,size,weight=400,color=ink,align='start')=>`<text x="${x}" y="${y}" font-size="${size}" font-weight="${weight}" fill="${color}" text-anchor="${align}">${s}</text>`;
+
+// Drawn lettering, set along a shallow arch.
+const letters={
+ U:[100,'M3 16Q-3 2 26 2H39Q60 2 52 15C47 21 44 16 44 34V64Q44 83 60 82Q76 82 76 62V32C76 15 62 22 62 11Q62 1 83 2Q104 1 102 12C101 20 94 16 94 31V62Q94 102 52 102Q10 102 10 66V30Q10 20 3 16Z'],
+ n:[85,'M2 45Q-3 35 23 29Q37 25 36 35V41C44 23 79 21 79 52L80 80C80 88 87 87 85 94Q84 102 64 101Q43 102 45 93C46 87 50 89 49 77L48 56Q47 47 41 49Q36 50 36 59V80C36 89 43 88 41 95Q39 102 19 101Q-2 102 0 93C1 87 6 90 6 79V57Q6 48 2 45Z'],
+ d:[83,'M44 32Q45 22 39 20C26 14 44 3 67 0Q76 -1 75 10V75C75 87 84 81 82 90Q81 97 55 101Q45 103 45 91C34 109 0 105 0 67C0 36 24 22 44 32ZM44 53C42 34 28 36 30 60C31 90 45 94 45 75Z'],
+ e:[70,'M32 75C40 90 57 77 62 76C70 74 69 84 61 91C42 112 0 103 0 66C0 42 18 28 38 28C63 28 76 55 63 61ZM39 56C43 53 38 39 32 41Q24 42 28 60Z'],
+ r:[65,'M1 46Q-6 36 24 29Q37 25 36 42C44 20 69 25 66 47C64 60 51 62 45 56Q36 45 37 64V78C37 89 50 84 47 95Q45 102 21 101Q-2 102 0 94C1 86 7 90 7 78V57Q7 50 1 46Z'],
+ t:[55,'M7 49Q-1 50 0 44V36C0 29 13 31 23 16C27 10 40 10 40 17V30H52Q58 30 55 44Q54 49 50 49H40V72Q40 84 51 78C60 73 59 89 48 96C32 108 8 102 8 80V49Z'],
+ o:[78,'M0 67C0 16 78 14 78 63C78 112 0 116 0 67ZM32 66C41 106 56 90 46 58C36 28 24 41 32 66Z']
+};
+function titleArt(){
+ let x=0;
+ const chars=[...'Undertone'].map(c=>{const [w,d]=letters[c];let cx=x+w/2;x+=w+1+(c==='r'||c==='t'?6:0);return {cx,w,d}});
+ return at(373,72,chars.map(({cx,w,d})=>{
+   const dx=cx-x/2;
+   return at(dx,dx*dx*.00023,group('translate('+(-w/2)+' 0)',`<path fill="${ink}" fill-rule="evenodd" d="${d}"/>`),dx*.026);
+ }).join(''),0,.92);
+}
+const note=(c=ink)=>path('M-6 -10L10 -13Q12 -13 12 -11V6C12 13 1 14 1 9Q1 5 9 4V-6L-4 -3V10C-4 16 -15 18 -15 13Q-15 9 -7 8V-8Q-7 -10 -6 -10',c);
+const speaker=(c,quiet)=>path('M-13 -5H-8L-1 -11Q1 -13 1 -10V10Q1 13 -1 11L-8 5H-13Z',c)
+ +line('M6 -5Q11 0 6 5'+(quiet?'':'M10 -9Q19 0 10 9'),2.7,c);
+function menuBar(duck){
+ const bar=box(0,0,1200,43,0,'#fff1c7')+box(0,42,1200,1,0,'#dfb953')
+  +['Finder','File','Edit','View','Go','Window','Help'].map((s,i)=>text([30,125,186,252,327,380,489][i],29,s,20,i?500:700)).join('');
+ const battery=box(-17,-9,33,18,5,ink)+box(-15,-7,29,14,3,'#fff1c7')+box(-13,-5,22,10,2,ink)+box(17,-3,2,6,1,ink);
+ const wifi=path('M-15 -5Q0 -18 15 -5L12 -2Q0 -12 -12 -2ZM-10 0Q0 -9 10 0L7 3Q0 -3 -7 3ZM-5 5Q0 1 5 5L0 11Z');
+ const search=oval(-2,-2,8,8,'none',3)+line('M4 4L11 11',3);
+ const controls=box(-13,-11,26,10,5,ink)+oval(-7,-6,3,3,paper)+box(-13,2,26,10,5,ink)+oval(7,7,3,3,paper);
+ return bar+box(927,3,48,37,9,ink)+at(951,21,duck?speaker(paper,true):note(paper),0,.85)
+ +at(1013,21,battery)+at(1069,21,wifi)+at(1118,21,search)+at(1167,21,controls);
+}
+function menu(){
+ const command=line('M-3 -3H3V3H-3ZM-3 -3H-6A3 3 0 1 1 -3 -6ZM3 -3V-6A3 3 0 1 1 6 -3ZM3 3H6A3 3 0 1 1 3 6ZM-3 3V6A3 3 0 1 1 -6 3Z',2,grey);
+ let s=loop(6,i=>`<g opacity=".036">${box(-i*1.4,3-i*.5,406+i*2.8,568+i*2,17+i,ink)}</g>`)
+ +box(-1,-1,408,569,18,'#b79c54')+box(0,0,406,567,17,'#fffcf5');
+ const tick=line('M18 -7L23 -2L33 -15',2.6);
+ const row=(y,label,checked=false,x=44,c=ink)=>text(x,y,label,21,400,c)+(checked?at(x-44,y,tick):'');
+ const rule=y=>box(15,y,376,1.3,0,'#dbd7ce');
+ return at(751,49,s+rule(53)+row(89,'Lower music while Claude speaks',true)
+ +row(128,'Lower music while I talk',true)+row(167,'Lower music to:',false,44,grey)
+ +['Silent','20%','40%','60%','80%'].map((s,i)=>row(205+37*i,s,i===3,76)).join('')
+ +rule(374)+row(410,'Open at login')+row(449,'Try it for 3 seconds')+row(488,'Open log')
+ +rule(509)+row(545,'Quit Undertone')+'<g aria-label="⌘Q">'+at(353,537,command,0,.85)+text(382,545,'Q',21,400,grey,'end')+'</g>');
+}
+const background=box(0,0,1200,675,0,sun)+titleArt()+menu();
+function meter(level){
+ const volume=40+26*level;
+ return at(77,604,speaker(ink,level<.5),0,1.5)+text(114,616,'Music',34,750)
+ +loop(36,i=>{
+    const h=17+i*.96, x=232+i*10.65;
+    return box(x,604-h/2,7.5,h,3.75,i<Math.round(volume*.36)?ink:'#deae48');
+ })+text(695,624,Math.round(volume),57,800,ink,'end');
+}
+
+// Vinyl, rubber-hose limbs, two gloves and a pair of plimsolls.
+const vinyl=oval(0,0,121,121)
+ +loop(5,i=>oval(0,0,80+i*8.2,80+i*8.2,'none',1.4,'#49413b'))
+ +loop(2,i=>at(0,0,
+    path('M-108 -41A116 116 0 0 1 -74 -89L-49 -59A77 77 0 0 0 -72 -27Z','#514942')
+   +path('M-111 -32A116 116 0 0 1 -109 -38L-73 -25L-74 -20Z','#514942')
+   +line('M-103 -32A108 108 0 0 1 -72 -81M-91 -29A96 96 0 0 1 -64 -72',2,'#89796b')
+   +line('M-61 -95A113 113 0 0 1 -35 -107M-28 -109L-25 -110',3,paper),180*i))
+ +oval(0,0,72,72,red)+oval(0,0,67,67,'none',1.6);
+const eye=path('M9 -10L0 -4L11 -2C13 28 -10 31 -11 1C-12 -20 2 -29 9 -10Z');
+function face(sh,blink){
+ let grin=path('M-32 14Q-1 28 32 10C24 50 -17 58 -32 14Z')
+ +path('M-13 36Q-7 29 0 32Q7 26 15 32Q3 45 -13 36','#ff9970')
+ +line('M-36 18Q-35 12 -29 11M28 7Q34 7 36 13',3.4);
+ return at(sh*6,0,
+   line('M-36 -36Q-29 -46 -20 -42M13 -43Q23 -49 31 -41',4.4)
+  +[-1,1].map(s=>at(s*20,-14,group('scale(1 '+(1-blink*.97)+')',eye),7-10*sh)
+    +at(s*44,7,line('M-5 2L-2 -3M1 2L4 -3',2.6))).join('')
+  +group('translate(0 19) scale('+(1-ease(sh*2))+' '+(1-ease(sh*2))+') translate(0 -19)',grin)
+  +oval(1,23,15*ease(sh*2),14*ease(sh*2)));
+}
+const cuff=path('M-21 -2Q-26 2 -22 10Q-19 17 0 16Q26 16 23 3Q23 -7 8 -8Q-11 -11 -21 -2Z',paper,4);
+const pointer=path('M-16 19C-26 14 -38 -5 -29 -16Q-25 -21 -17 -19L-20 -48C-23 -72 -2 -76 1 -55L6 -23Q18 -27 21 -16Q37 -17 32 2Q29 17 17 22Q1 27 -16 19Z',paper,4.4)
+ +line('M-17 -19C-3 -16 2 -5 -6 -2L-16 -5M-8 -3Q1 1 -4 11M6 -23L7 -15M21 -16L20 -9',3.2)
+ +at(1,25,cuff,-7,.97);
+const fist=path('M-22 15C-34 7 -38 -6 -28 -13Q-28 -24 -16 -25C-11 -35 4 -32 8 -24Q23 -27 25 -15Q37 -8 28 6Q25 16 12 21L-11 22Z',paper,4.4)
+ +line('M25 -15Q17 -19 7 -11C-3 -5 2 3 12 0Q4 6 9 12M7 -11Q3 -18 -1 -18M-28 -13Q-20 -12 -16 -5M-16 -25Q-8 -22 -6 -16',3.2)
+ +at(-2,23,cuff,9,.95);
+const shoe=path('M-20 -3Q-21 -22 -13 -34L14 -36Q23 -35 31 -27C56 -46 77 -21 67 -2Q47 7 16 4Z',red,4.6)
+ +path('M-21 -9Q22 -2 68 -12Q74 -12 71 -1Q65 10 16 10L-18 8Q-25 8 -21 -9Z',paper,4.4)
+ +path('M-17 -36Q-20 -47 -8 -45Q6 -41 17 -46Q25 -48 23 -36Q9 -26 -17 -30Z',paper,4)
+ +line('M20 -30L13 -22M30 -26L24 -19M46 -27Q55 -30 60 -23',3.8,paper);
+const spark=path('M0 -20Q3 -2 15 0Q3 2 0 20Q-3 2 -15 0Q-3 -2 0 -20Z');
+const singleNote=path('M-3 9V-22Q5 -17 13 -14Q20 -11 16 -1Q13 -8 2 -9V12C0 26 -23 23 -18 13Q-14 7 -3 9Z');
+
+function performer(t,sh){
+ const phase=t*PI*2, sway=sin(phase), hop=cos(phase*2), play=1-.86*sh;
+ const x=354+play*14*sway-79*sh, y=333+hop*7*play+16*sh;
+ const tilt=play*(8*sway-5)-12*sh;
+ const blink=Math.max(...[1.06,3.84,6.34,8.3,10.9].map(b=>ease(1-Math.abs(b-t)/.089)));
+ let body=oval(350-sh*76,539,158-sh*14,10,'#edb642');
+ for(const s of [-1,1]){
+   let lift=Math.max(0,s*sway)*play;
+   let fx=355+s*(55+20*lift)-sh*(s<0?71:88),fy=524-lift*27;
+   body+=line(`M${x+s*38} ${y+80}Q${fx+s*(32-23*sh)} ${458-lift*20} ${fx} ${fy-33}`,16)
+        +at(fx,fy,group('scale('+s+' 1)',shoe),-s*lift*20);
+ }
+ const lx=x-177-9*hop*play+sh*5, ly=y+play*(9+sway*25)+sh*28;
+ const rx=lerp(x+170+play*hop*6,x+31,sh), ry=lerp(y+16-sway*28,y+75,sh)-7*sin(PI*sh);
+ const leftArm=`M${x-89} ${y+38}C${x-155} ${y+102+8*sh} ${lx-11-sh*8} ${y+119} ${lx+8} ${ly+24}`;
+ const rightArm=`M${x+89} ${y+38}C${x+149+49*sh+27*sin(PI*sh)} ${y+90-41*sh-15*sin(PI*sh)} ${x+185-43*sh+26*sin(PI*sh)} ${y+135-41*sh-12*sin(PI*sh)} ${rx-4+10*sh} ${ry+26}`;
+ body+=line(leftArm,15)+line(rightArm,15)
+      +at(x,y,vinyl+face(sh,blink),tilt)
+      +at(lx,ly,fist,-18+8*sway*play+sh*5,1.13)
+      +at(rx,ry,pointer,16+8*sway*play-23*sh,1.13-.14*sh);
+ return body;
+}
+function music(t,sh,voiceSize){
+ const a=2*PI*t;
+ return [[114,261,note(),-18,1.55],[203,227,singleNote,12,.88],[90,449,spark,0,.96],
+  [176,469,spark,-11,.61],[502,212,spark,0,.86],[626,273,singleNote,17,1.28],
+  [628,443,note(),-12,1.33],[546,482,spark,10,.87],[65,344,spark,8,.63]].map(([x,y,p,r,k],i)=>{
+   const right=x>480;
+   const size=(1-.32*sh)*(right && y<410 ? 1-voiceSize : 1);
+   return at(x+(right?0:-28*sh),y+8*sin(a+i*3.5),p,r+7*cos(a+i),size*k*(1+.075*sin(2*a+i)));
+ }).join('');
+}
+
+// A bell and a voice share the same speech bubble. Only voice drives the mix.
+function bubble(name,t,k,bell){
+ if(k<=0)return '';
+ const w=bell?69:104;
+ const outline=`M${32-w} -63H${w-32}q32 0 32 32V27Q${w} 59 ${w-32} 59H${w-39}l14 27q-30 -8 -47 -27H${32-w}q-32 0 -32 -32V-31q0 -32 32 -32Z`;
+ const ding=path('M-23 11C-9 1 -24 -17 0 -19C24 -17 9 1 23 11Z',red,3.6)
+  +line('M0 -23V-19M-6 16Q0 25 6 16M-25 -19Q-31 -14 -31 -6M25 -19Q31 -14 31 -6',4);
+ const wave=loop(19,i=>{
+   const h=7+(14+32*sin(2.5*t+i*.6)**2)*(.5+.5*cos(11*t+i*1.7))*(1-((9-i)/10)**4);
+   return box(i*8-75,18-h/2,6,h,3,name==='You'?ink:'#ed492d');
+ });
+ return at(bell?652:597,bell?273:307,at(2,6,path(outline,ink,4))+path(outline,paper,4)
+  +text(0,-17,name,30,750,ink,'middle')+(bell?at(0,19,ding,sin(t*31)*16):wave),0,k);
+}
+const turns=[[3,5,'Claude'],[7.6,9.4,'You']];
+function stateAt(t){
+ const chime=ease((t-1.24)/.14)*ease((2.66-t)/.16);
+ let level=1,pose=0,who='',voice='',voiceSize=0;
+ for(const [start,end,name] of turns){
+   level-=clamp((t-start)/.15)-clamp((t-end-.9)/.9);
+   pose+=ease((t-start)/.29)-ease((t-end-.9)/.85);
+   if(t>=start && t<end) who=name;
+   const amount=ease((t-start)/.16)*ease((end+.14-t)/.14);
+   if(amount>0){
+     voiceSize=amount;
+     voice=bubble(name,t,amount,false);
+   }
+ }
+ const status=who==='Claude'?'Claude is speaking':who==='You'?"You're talking":'Listening';
+ return {level:level>1-1e-10?1:level,pose,status,voice,chime,voiceSize};
+}
+document.getElementById('backdrop').innerHTML=background;
+const stage=document.getElementById('stage');
+window.renderAt=function renderAt(seconds){
+ const t=seconds-Math.floor(seconds/window.DURATION)*window.DURATION;
+ const {level,pose,status,voice,chime,voiceSize}=stateAt(t);
+ stage.innerHTML=menuBar(level<1)+text(795,85,status,21,400,grey)
+   +music(t,pose,voiceSize)+performer(t,pose)+meter(level)+bubble('Claude',t,chime,true)+voice;
+};
+window.renderAt(0);
+if(!new URLSearchParams(location.search).has('capture')){
+ let start;
+ function play(now){
+   if(start===undefined)start=now;
+   window.renderAt((now-start)/1000);
+   requestAnimationFrame(play);
+ }
+ requestAnimationFrame(play);
+}
+</script>
+</html>

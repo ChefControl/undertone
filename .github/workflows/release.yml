@@ -1,0 +1,60 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  app:
+    runs-on: macos-15
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+      # Keeps the binary working on the oldest macOS that Info.plist allows.
+      MACOSX_DEPLOYMENT_TARGET: "14.4"
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check that the versions agree
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
+          test "$TAG" = "v$version" || { echo "Cargo.toml says $version"; exit 1; }
+          grep -q "tag: \"$TAG\"" Formula/undertone.rb || { echo "Formula is out of date"; exit 1; }
+          grep -q "^## \[$version\]" CHANGELOG.md || { echo "No changelog entry"; exit 1; }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - run: cargo test --locked
+      - name: Build for Apple silicon and Intel
+        run: |
+          cargo build --release --locked --target aarch64-apple-darwin --target x86_64-apple-darwin
+          lipo -create -output undertone target/{aarch64,x86_64}-apple-darwin/release/undertone
+          ./undertone install --dir dist
+          ditto -c -k --keepParent dist/Undertone.app dist/Undertone.zip
+          (cd dist && shasum -a 256 Undertone.zip > Undertone.zip.sha256)
+      - name: Publish on GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          awk -v v="${TAG#v}" '/^## \[/{on=index($0,"[" v "]")} on && !/^## \[/' CHANGELOG.md > notes.md
+          gh release create "$TAG" dist/Undertone.zip dist/Undertone.zip.sha256 --title "$TAG" --notes-file notes.md
+
+  crate:
+    if: vars.PUBLISH_CRATE == 'true'
+    needs: app
+    runs-on: macos-15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: rust-lang/crates-io-auth-action@v1
+        id: auth
+      - run: cargo publish --locked
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
