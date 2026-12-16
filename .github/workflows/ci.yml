@@ -45,3 +45,12 @@ jobs:
           cargo run --release --locked -- install --dir dist
           codesign --verify --strict dist/Undertone.app
           dist/Undertone.app/Contents/MacOS/undertone --version
+
+  homebrew:
+    # Installs what's on main, so it can't check a pull request.
+    if: github.event_name == 'push'
+    runs-on: macos-15
+    steps:
+      - run: brew tap ChefControl/undertone https://github.com/ChefControl/undertone
+      - run: brew install --HEAD ChefControl/undertone/undertone
+      - run: brew test --HEAD ChefControl/undertone/undertone
