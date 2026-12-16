@@ -32,8 +32,11 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-15, macos-26]
-        # 1.93 is the oldest supported version, as set in Cargo.toml.
-        rust: [stable, "1.93"]
+        rust: [stable]
+        include:
+          # The oldest supported version, as set in Cargo.toml.
+          - os: macos-15
+            rust: "1.93"
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7

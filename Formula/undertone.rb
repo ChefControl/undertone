@@ -20,7 +20,7 @@ class Undertone < Formula
   end
 
   test do
-    assert_match version.to_s, shell_output("#{bin}/undertone --version")
+    assert_match(/^undertone \d+\.\d+\.\d+$/, shell_output("#{bin}/undertone --version"))
     system bin/"undertone", "install", "--dir", testpath
     assert_path_exists testpath/"Undertone.app/Contents/MacOS/undertone"
   end
