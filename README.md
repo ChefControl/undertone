@@ -54,20 +54,23 @@ developer certificate.
 
 ## Use
 
-Click the music note in the menu bar to choose how far the music drops, turn off
-lowering while you talk, or open Undertone at login. **Try it for 3 seconds**
-lowers the music so you can hear the difference.
+Click the note with a speech bubble in the menu bar to choose how far the music
+drops, turn off lowering while you talk, or open Undertone at login. **Try for 3
+seconds** lowers the music so you can hear the difference. The bubble fills in
+while the music is lowered.
 
 If you change the volume while the music is lowered, Undertone leaves it alone.
 
 ### Apps to listen to
 
 Undertone starts with Claude only. Under **Apps to listen to** you can tick as
-many apps as you like. It offers ChatGPT, GitHub Copilot and Visual Studio Code
-if you have them, and **Other app…** adds any other.
+many apps as you like, and the menu stays open while you do. It offers ChatGPT and
+GitHub Copilot if you have them, and macOS's own Speak selection (Option-Esc).
+**Other app…** adds any other, such as Visual Studio Code.
 
-Undertone recognizes a voice by its sound, so an app needs no plugin. It has been
-used with real conversations in Claude only. If another app doesn't work, please
+Undertone recognizes a voice by its sound, so an app needs no plugin. It has heard
+Claude, ChatGPT and Speak selection for real, the last one on macOS 27 only. If an
+app doesn't work, please
 [open an issue](https://github.com/ChefControl/undertone/issues).
 
 - **Any voice in a chosen app counts.** If you choose a browser, a video with

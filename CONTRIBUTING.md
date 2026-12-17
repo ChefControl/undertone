@@ -31,7 +31,9 @@ heard, including sounds that were ignored and how voice-like they were.
 | `duck.rs` | Decides when someone is talking and how loud the music should be |
 | `player.rs` | Controls Spotify and Apple Music |
 | `engine.rs` | Ties those together |
-| `app.rs` | The menu bar icon and menu |
+| `app.rs` | Runs the app and fills its menu |
+| `menu.rs` | The menu's rows, which take a click without closing it |
+| `icon.rs` | The menu bar icon |
 | `bundle.rs` | Builds `Undertone.app` from the binary |
 
 To add a music player that has a `sound volume` and `player state` in AppleScript,

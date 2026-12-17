@@ -2,10 +2,14 @@
 
 use std::ffi::CStr;
 
-use objc2_app_kit::NSWorkspace;
-use objc2_foundation::{NSBundle, NSFileManager, NSString};
+use objc2::rc::Retained;
+use objc2_app_kit::{NSImage, NSWorkspace};
+use objc2_foundation::{NSBundle, NSFileManager, NSSize, NSString};
 
 pub const CLAUDE: &str = "com.anthropic.claudefordesktop";
+
+/// The part of macOS that reads selected text aloud, with Option-Esc.
+pub const SPEAK_SELECTION: &str = "com.apple.accessibility.AXVisualSupportAgent";
 
 /// Apps with a voice that the menu offers when they're installed.
 pub const VOICE_APPS: [&str; 5] = [
@@ -13,7 +17,7 @@ pub const VOICE_APPS: [&str; 5] = [
     "com.openai.codex", // ChatGPT
     "com.openai.chat",  // ChatGPT Classic
     "com.github.githubapp",
-    "com.microsoft.VSCode",
+    SPEAK_SELECTION,
 ];
 
 /// Whether a bundle ID is this app's own or one of its helpers'.
@@ -28,15 +32,31 @@ fn path_of(app: &str) -> Option<String> {
 }
 
 pub fn is_installed(app: &str) -> bool {
-    path_of(app).is_some()
+    app == SPEAK_SELECTION || path_of(app).is_some()
 }
 
 /// The name people know the app by, or its bundle ID if it isn't installed.
 pub fn name(app: &str) -> String {
+    if app == SPEAK_SELECTION {
+        return "macOS".into();
+    }
     let Some(path) = path_of(app) else { return app.into() };
     let name =
         NSFileManager::defaultManager().displayNameAtPath(&NSString::from_str(&path)).to_string();
     name.strip_suffix(".app").map_or(name.clone(), String::from)
+}
+
+/// The app's icon, or a blank app's if it isn't installed.
+pub fn icon(app: &str) -> Retained<NSImage> {
+    let path = path_of(app).unwrap_or_default();
+    let icon = NSWorkspace::sharedWorkspace().iconForFile(&NSString::from_str(&path));
+    icon.setSize(NSSize::new(20.0, 20.0));
+    icon
+}
+
+/// What the menu calls the app.
+pub fn title(app: &str) -> String {
+    if app == SPEAK_SELECTION { "macOS Speak selection".into() } else { name(app) }
 }
 
 pub fn bundle_id(path: &str) -> Option<String> {
@@ -94,6 +114,7 @@ mod tests {
     #[test]
     fn names_installed_apps() {
         assert_eq!(name("com.apple.finder"), "Finder");
+        assert_eq!(title("com.apple.finder"), "Finder");
         assert!(!is_installed("com.example.nothing"));
         assert_eq!(name("com.example.nothing"), "com.example.nothing");
         assert_eq!(bundle_id("/System/Applications/Music.app").as_deref(), Some("com.apple.Music"));

@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Undertone · Icons</title>
+<style>
+
+* { box-sizing:border-box }
+html { background:#f7f6f2; color:#201e1b; font:14px/1.4 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif }
+body { margin:auto; max-width:1056px; padding:0 32px 42px }
+header, nav, h1, h2, .pair, .bar, .brand, .row, .title, .status, .app, .try, .check, .art, .group { display:flex; align-items:center }
+header { height:90px; justify-content:space-between; border-bottom:1px solid #221c151f }
+.brand { gap:10px; font-size:22px; letter-spacing:-.8px; font-weight:700 }
+nav { gap:24px }
+nav a { color:#6b6861; text-decoration:none; line-height:30px; font-weight:500 }
+nav a:hover, nav a[aria-current] { color:#201e1b }
+nav a[aria-current] { box-shadow:0 2px #ea512c; font-weight:600 }
+h1, h2 { gap:12px; margin:0; font-size:20px; line-height:1.2; font-weight:600; letter-spacing:-.45px }
+.number { font:500 12px/1 ui-monospace,Menlo,monospace; color:#ab4122; letter-spacing:.01em }
+.bar { color:#151414; height:30px; background:#ffffff82; border-bottom:1px solid #0001; justify-content:flex-end; gap:15px; padding:0 15px; font-size:13px; font-weight:500; letter-spacing:0; white-space:nowrap }
+.bar svg, .bar img { flex:none; display:block }
+.dark .bar { background:#15141999; color:white; border-color:#ffffff14 }
+.dark img.glyph { filter:invert(1) }
+.frame { position:relative; isolation:isolate; overflow:hidden; border-radius:16px }
+.frame:after { content:""; position:absolute; inset:0; box-shadow:inset 0 0 0 1px #26160614; border-radius:inherit; pointer-events:none }
+@media(max-width:760px) { body { padding:0 12px 30px } header { height:72px } .brand { font-size:19px; gap:7px } nav { gap:16px } }
+@media print { * { print-color-adjust:exact; -webkit-print-color-adjust:exact } section { break-inside:avoid } }
+
+.intro { display:flex; justify-content:space-between; align-items:baseline; margin:28px 0 17px; gap:12px }
+.intro span { font-size:13px; color:#6b6861 }
+.frame { background:#fff1c5; color:#171615; margin-bottom:16px }
+.dark { background:#282729; color:white }
+.bar { justify-content:center; gap:0; padding:0; height:34px }
+.group { justify-content:center; gap:16px; width:33.3333%; height:100% }
+.group + .group { border-left:1px solid #8883 }
+.art { text-align:center; padding:24px 0 21px; background:linear-gradient(125deg,#ffffff2e,transparent) }
+.dark .art { background:linear-gradient(125deg,#ffffff08,transparent) }
+figure { width:33.3333%; margin:0 }
+figure img { display:block; margin:auto }
+figcaption { font-weight:550; font-size:14px; letter-spacing:-.15px; margin-top:14px }
+aside { margin-top:32px; border-top:1px solid #221c151f; padding-top:22px }
+aside h2 { font-size:16px; margin-bottom:12px; letter-spacing:-.2px }
+aside .row { margin:12px 0; gap:14px; font-size:14px; color:#544f47 }
+aside svg { flex:none }
+@media(max-width:680px) { .group { gap:10px } .group svg:last-child { display:none } .intro { flex-wrap:wrap; gap:6px } figure img { max-width:78%; height:auto } }
+@media(max-width:420px) { .group svg:first-of-type { display:none } }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><img width="38" height="38" src="../icon.svg" alt="">Undertone</div>
+  <nav aria-label="Design sheets"><a href="menu.html">Menu</a><a href="icons.html" aria-current="page">Icons</a></nav>
+</header>
+<main>
+<div class="intro">
+  <h1>Menu bar icons</h1>
+  <span>18 px in the bar · 6× below</span>
+</div>
+<section class="frame" aria-label="Light menu bar">
+  <div class="bar">
+    <div class="group"><img class="glyph" src="listening.svg" width="18" height="18" alt="listening"><svg aria-hidden="true" width="25" height="18" viewBox="0 0 25 18" fill="currentColor"><rect x=".65" y="3.65" width="21" height="11" rx="3" fill="none" stroke="currentColor" opacity=".6"/><path d="M23 7q3 2 0 4" opacity=".6"/><rect x="2.2" y="5.2" width="16.4" height="7.9" rx="1.6"/></svg><svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="currentColor"><path d="M.2 5.45Q9-2.45 17.8 5.45L16 7.5Q9 1.1 2 7.5ZM3.25 9Q9 3.75 14.75 9L13 11Q9 7.5 5 11ZM6.3 12.55Q9 10 11.7 12.55L9 15.6Z"/></svg><svg aria-hidden="true" width="16" height="18" viewBox="0 0 16 18" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="6.6" cy="7.5" r="5.1"/><path stroke-linecap="round" d="m10.5 11.3 4.1 4.1"/></svg><svg aria-hidden="true" width="17" height="18" fill="currentColor"><path fill-rule="evenodd" d="M4 2h9a3 3 0 0 1 0 6H4a3 3 0 0 1 0-6M4.4 3.1a1.9 1.9 0 1 0 0 3.8 1.9 1.9 0 1 0 0-3.8M4 10h9a3 3 0 0 1 0 6H4a3 3 0 0 1 0-6M12.6 11.1a1.9 1.9 0 1 0 0 3.8 1.9 1.9 0 1 0 0-3.8"/></svg></div>
+    <div class="group"><img class="glyph" src="lowered.svg" width="18" height="18" alt="lowered"><svg aria-hidden="true" width="25" height="18" viewBox="0 0 25 18" fill="currentColor"><rect x=".65" y="3.65" width="21" height="11" rx="3" fill="none" stroke="currentColor" opacity=".6"/><path d="M23 7q3 2 0 4" opacity=".6"/><rect x="2.2" y="5.2" width="16.4" height="7.9" rx="1.6"/></svg><svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="currentColor"><path d="M.2 5.45Q9-2.45 17.8 5.45L16 7.5Q9 1.1 2 7.5ZM3.25 9Q9 3.75 14.75 9L13 11Q9 7.5 5 11ZM6.3 12.55Q9 10 11.7 12.55L9 15.6Z"/></svg><svg aria-hidden="true" width="16" height="18" viewBox="0 0 16 18" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="6.6" cy="7.5" r="5.1"/><path stroke-linecap="round" d="m10.5 11.3 4.1 4.1"/></svg><svg aria-hidden="true" width="17" height="18" fill="currentColor"><path fill-rule="evenodd" d="M4 2h9a3 3 0 0 1 0 6H4a3 3 0 0 1 0-6M4.4 3.1a1.9 1.9 0 1 0 0 3.8 1.9 1.9 0 1 0 0-3.8M4 10h9a3 3 0 0 1 0 6H4a3 3 0 0 1 0-6M12.6 11.1a1.9 1.9 0 1 0 0 3.8 1.9 1.9 0 1 0 0-3.8"/></svg></div>
+    <div class="group"><img class="glyph" src="off.svg" width="18" height="18" alt="off"><svg aria-hidden="true" width="25" height="18" viewBox="0 0 25 18" fill="currentColor"><rect x=".65" y="3.65" width="21" height="11" rx="3" fill="none" stroke="currentColor" opacity=".6"/><path d="M23 7q3 2 0 4" opacity=".6"/><rect x="2.2" y="5.2" width="16.4" height="7.9" rx="1.6"/></svg><svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="currentColor"><path d="M.2 5.45Q9-2.45 17.8 5.45L16 7.5Q9 1.1 2 7.5ZM3.25 9Q9 3.75 14.75 9L13 11Q9 7.5 5 11ZM6.3 12.55Q9 10 11.7 12.55L9 15.6Z"/></svg><svg aria-hidden="true" width="16" height="18" viewBox="0 0 16 18" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="6.6" cy="7.5" r="5.1"/><path stroke-linecap="round" d="m10.5 11.3 4.1 4.1"/></svg><svg aria-hidden="true" width="17" height="18" fill="currentColor"><path fill-rule="evenodd" d="M4 2h9a3 3 0 0 1 0 6H4a3 3 0 0 1 0-6M4.4 3.1a1.9 1.9 0 1 0 0 3.8 1.9 1.9 0 1 0 0-3.8M4 10h9a3 3 0 0 1 0 6H4a3 3 0 0 1 0-6M12.6 11.1a1.9 1.9 0 1 0 0 3.8 1.9 1.9 0 1 0 0-3.8"/></svg></div>
+  </div>
+  <div class="art">
+    <figure><img class="glyph" src="listening.svg" width="108" height="108" alt="listening"><figcaption>Listening</figcaption></figure>
+    <figure><img class="glyph" src="lowered.svg" width="108" height="108" alt="lowered"><figcaption>Lowered</figcaption></figure>
+    <figure><img class="glyph" src="off.svg" width="108" height="108" alt="off"><figcaption>Off</figcaption></figure>
+  </div>
+</section>
+<section class="frame dark" aria-label="Dark menu bar">
+  <div class="bar">
+    <div class="group"><img class="glyph" src="listening.svg" width="18" height="18" alt="listening"><svg aria-hidden="true" width="25" height="18" viewBox="0 0 25 18" fill="currentColor"><rect x=".65" y="3.65" width="21" height="11" rx="3" fill="none" stroke="currentColor" opacity=".6"/><path d="M23 7q3 2 0 4" opacity=".6"/><rect x="2.2" y="5.2" width="16.4" height="7.9" rx="1.6"/></svg><svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="currentColor"><path d="M.2 5.45Q9-2.45 17.8 5.45L16 7.5Q9 1.1 2 7.5ZM3.25 9Q9 3.75 14.75 9L13 11Q9 7.5 5 11ZM6.3 12.55Q9 10 11.7 12.55L9 15.6Z"/></svg><svg aria-hidden="true" width="16" height="18" viewBox="0 0 16 18" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="6.6" cy="7.5" r="5.1"/><path stroke-linecap="round" d="m10.5 11.3 4.1 4.1"/></svg><svg aria-hidden="true" width="17" height="18" fill="currentColor"><path fill-rule="evenodd" d="M4 2h9a3 3 0 0 1 0 6H4a3 3 0 0 1 0-6M4.4 3.1a1.9 1.9 0 1 0 0 3.8 1.9 1.9 0 1 0 0-3.8M4 10h9a3 3 0 0 1 0 6H4a3 3 0 0 1 0-6M12.6 11.1a1.9 1.9 0 1 0 0 3.8 1.9 1.9 0 1 0 0-3.8"/></svg></div>
+    <div class="group"><img class="glyph" src="lowered.svg" width="18" height="18" alt="lowered"><svg aria-hidden="true" width="25" height="18" viewBox="0 0 25 18" fill="currentColor"><rect x=".65" y="3.65" width="21" height="11" rx="3" fill="none" stroke="currentColor" opacity=".6"/><path d="M23 7q3 2 0 4" opacity=".6"/><rect x="2.2" y="5.2" width="16.4" height="7.9" rx="1.6"/></svg><svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="currentColor"><path d="M.2 5.45Q9-2.45 17.8 5.45L16 7.5Q9 1.1 2 7.5ZM3.25 9Q9 3.75 14.75 9L13 11Q9 7.5 5 11ZM6.3 12.55Q9 10 11.7 12.55L9 15.6Z"/></svg><svg aria-hidden="true" width="16" height="18" viewBox="0 0 16 18" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="6.6" cy="7.5" r="5.1"/><path stroke-linecap="round" d="m10.5 11.3 4.1 4.1"/></svg><svg aria-hidden="true" width="17" height="18" fill="currentColor"><path fill-rule="evenodd" d="M4 2h9a3 3 0 0 1 0 6H4a3 3 0 0 1 0-6M4.4 3.1a1.9 1.9 0 1 0 0 3.8 1.9 1.9 0 1 0 0-3.8M4 10h9a3 3 0 0 1 0 6H4a3 3 0 0 1 0-6M12.6 11.1a1.9 1.9 0 1 0 0 3.8 1.9 1.9 0 1 0 0-3.8"/></svg></div>
+    <div class="group"><img class="glyph" src="off.svg" width="18" height="18" alt="off"><svg aria-hidden="true" width="25" height="18" viewBox="0 0 25 18" fill="currentColor"><rect x=".65" y="3.65" width="21" height="11" rx="3" fill="none" stroke="currentColor" opacity=".6"/><path d="M23 7q3 2 0 4" opacity=".6"/><rect x="2.2" y="5.2" width="16.4" height="7.9" rx="1.6"/></svg><svg aria-hidden="true" width="18" height="18" viewBox="0 0 18 18" fill="currentColor"><path d="M.2 5.45Q9-2.45 17.8 5.45L16 7.5Q9 1.1 2 7.5ZM3.25 9Q9 3.75 14.75 9L13 11Q9 7.5 5 11ZM6.3 12.55Q9 10 11.7 12.55L9 15.6Z"/></svg><svg aria-hidden="true" width="16" height="18" viewBox="0 0 16 18" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="6.6" cy="7.5" r="5.1"/><path stroke-linecap="round" d="m10.5 11.3 4.1 4.1"/></svg><svg aria-hidden="true" width="17" height="18" fill="currentColor"><path fill-rule="evenodd" d="M4 2h9a3 3 0 0 1 0 6H4a3 3 0 0 1 0-6M4.4 3.1a1.9 1.9 0 1 0 0 3.8 1.9 1.9 0 1 0 0-3.8M4 10h9a3 3 0 0 1 0 6H4a3 3 0 0 1 0-6M12.6 11.1a1.9 1.9 0 1 0 0 3.8 1.9 1.9 0 1 0 0-3.8"/></svg></div>
+  </div>
+  <div class="art">
+    <figure><img class="glyph" src="listening.svg" width="108" height="108" alt="listening"><figcaption>Listening</figcaption></figure>
+    <figure><img class="glyph" src="lowered.svg" width="108" height="108" alt="lowered"><figcaption>Lowered</figcaption></figure>
+    <figure><img class="glyph" src="off.svg" width="108" height="108" alt="off"><figcaption>Off</figcaption></figure>
+  </div>
+</section>
+<aside>
+  <h2>Two sketches I ruled out</h2>
+  <div class="row">
+    <svg aria-hidden="true" width="36" height="36" viewBox="0 0 18 18" fill="currentColor"><path d="M5 11V3L11 5V8L7 6.6V13C7 16.5 1 17 1 13.9Q1 11.7 5 11Z"/><path stroke="currentColor" stroke-linecap="round" stroke-width="1.8" d="M10 11V13M13 9V15M16 10.5V13.5"/></svg>
+    <span>The separate bars read as a music equalizer at 18 px.</span>
+  </div>
+  <div class="row">
+    <svg aria-hidden="true" width="36" height="36" viewBox="0 0 18 18" fill="currentColor"><path d="M5 11V3Q5 2 6 2L12 3.5V7L7 5.6V13.5C7 17 1 17.5 1 14Q1 11.7 5 11Z M9 11C9 7 17 7 17 11Q17 14 13 14L10 16L10.5 13.5Q9 12.5 9 11Z"/></svg>
+    <span>The small speech bubble looks like a second notehead.</span>
+  </div>
+</aside>
+</main>
+</body>
+</html>

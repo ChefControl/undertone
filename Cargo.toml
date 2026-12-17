@@ -9,7 +9,7 @@ readme = "README.md"
 license = "MIT OR Apache-2.0"
 keywords = ["macos", "menubar", "audio", "ducking", "claude"]
 categories = ["multimedia::audio"]
-include = ["/src", "/assets/Info.plist", "/assets/Undertone.icns", "/README.md", "/CHANGELOG.md", "/LICENSE-*"]
+include = ["/src", "/assets/Info.plist", "/assets/Undertone.icns", "/assets/menubar", "/README.md", "/CHANGELOG.md", "/LICENSE-*"]
 
 [package.metadata.docs.rs]
 targets = ["aarch64-apple-darwin"]

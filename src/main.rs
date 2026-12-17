@@ -11,6 +11,8 @@ mod bundle;
 mod duck;
 mod engine;
 mod files;
+mod icon;
+mod menu;
 mod player;
 mod settings;
 mod voice;

@@ -323,17 +323,28 @@ impl Engine {
             format!("{name} is speaking")
         } else if self.you.talking {
             "You're talking".into()
+        } else if self.is_trying() {
+            format!("Trying {}%", self.settings.level)
         } else if self.sources.is_empty() {
-            "No apps chosen to listen to".into()
+            "No apps chosen".into()
         } else if !self.sources.iter().any(|s| s.listener.is_listening()) {
-            format!("Waiting for {apps} to open")
+            format!("Waiting for {apps}")
         } else if self.settings.while_i_talk && self.mic_permission == MicPermission::Denied {
-            format!("Listening to {apps} only (microphone not allowed)")
+            "Microphone not allowed".into()
         } else if !self.sources.iter().any(|s| s.heard_anything) {
-            format!("Listening (no sound from {apps} yet)")
+            format!("No sound from {apps} yet")
         } else {
             "Listening".into()
         }
+    }
+
+    /// Someone is talking, as opposed to a try-out.
+    pub fn hears_a_voice(&self) -> bool {
+        self.settings.enabled && (self.speaker().is_some() || self.you.talking)
+    }
+
+    pub fn is_trying(&self) -> bool {
+        self.now() < self.test_until
     }
 
     pub fn shut_down(&mut self) {
