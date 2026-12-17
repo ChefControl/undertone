@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.0]
+
 - Listens to other apps too, several at once. Pick them under "Apps to listen to"
   in the menu. Claude is still the only one to start with.
 - A new menu with switches, a volume slider and app icons. It stays open while you
@@ -12,6 +14,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 - A menu bar icon of its own: a note with a speech bubble for a flag.
 - Can lower the music while macOS 27 reads selected text aloud.
 - Stops listening altogether while it's off.
+- No longer crashes when you click the menu while macOS is asking for permission.
 - Recognizes sound that an app plays through a web view or a command it runs.
 - `undertone run --bundle` takes a whole bundle ID, or whole parts of one from the
   start, and no longer matches partway through a word.

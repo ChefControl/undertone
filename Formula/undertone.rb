@@ -1,7 +1,7 @@
 class Undertone < Formula
   desc "Lower your music while Claude speaks, and while you talk back"
   homepage "https://github.com/ChefControl/undertone"
-  url "https://github.com/ChefControl/undertone.git", tag: "v0.1.0"
+  url "https://github.com/ChefControl/undertone.git", tag: "v0.2.0"
   license any_of: ["MIT", "Apache-2.0"]
   head "https://github.com/ChefControl/undertone.git", branch: "main"
 
