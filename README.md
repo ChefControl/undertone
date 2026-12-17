@@ -36,8 +36,8 @@ each upgrade.
 Get `Undertone.zip` from the
 [latest release](https://github.com/ChefControl/undertone/releases/latest). The
 app isn't notarized by Apple, so macOS blocks it the first time. Allow it in
-System Settings → Privacy & Security → Open Anyway. Homebrew and Cargo build the
-app on your Mac, which avoids this.
+System Settings → Privacy & Security → Open Anyway. With Homebrew or Cargo, the
+app is put together on your Mac, which avoids this.
 
 ### Permissions
 

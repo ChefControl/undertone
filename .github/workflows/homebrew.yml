@@ -1,10 +1,9 @@
 name: Homebrew
 
-# A formula change installs what's on main. Run by hand, it installs the latest
-# release, as users do. It needs a Mac, so it doesn't run on every push.
+# Installs with the formula as it is here, before it reaches anyone. It needs a
+# Mac, so it only runs when the formula changes.
 on:
-  push:
-    branches: [main]
+  pull_request:
     paths: [Formula/**, .github/workflows/homebrew.yml]
   workflow_dispatch:
 
@@ -14,10 +13,10 @@ permissions:
 jobs:
   install:
     runs-on: macos-15
-    env:
-      HEAD: ${{ github.event_name == 'push' && '--HEAD' || '' }}
     steps:
+      - uses: actions/checkout@v7
       - run: brew tap ChefControl/undertone https://github.com/ChefControl/undertone
+      - run: cp Formula/undertone.rb "$(brew --repository ChefControl/undertone)/Formula/"
       - run: brew style ChefControl/undertone/undertone
-      - run: brew install ${HEAD:+"$HEAD"} ChefControl/undertone/undertone
-      - run: brew test ${HEAD:+"$HEAD"} ChefControl/undertone/undertone
+      - run: brew install ChefControl/undertone/undertone
+      - run: brew test ChefControl/undertone/undertone
