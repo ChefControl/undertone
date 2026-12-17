@@ -26,7 +26,6 @@ jobs:
         run: |
           version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
           test "$TAG" = "v$version" || { echo "Cargo.toml says $version"; exit 1; }
-          grep -q "tag: \"$TAG\"" Formula/undertone.rb || { echo "Formula is out of date"; exit 1; }
           grep -q "^## \[$version\]" CHANGELOG.md || { echo "No changelog entry"; exit 1; }
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin

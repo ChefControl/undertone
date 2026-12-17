@@ -58,8 +58,8 @@ and ffmpeg.
 
 `main` only takes changes through a pull request, so a release starts with one.
 
-1. On a new branch, set the new version in `Cargo.toml` and in
-   `Formula/undertone.rb`, and run `cargo check` to update `Cargo.lock`.
+1. On a new branch, set the new version in `Cargo.toml` and run `cargo check` to
+   update `Cargo.lock`.
 2. Move the notes in `CHANGELOG.md` from "Unreleased" to the new version.
 3. Open a pull request and merge it once the checks pass.
 4. Tag the merged commit on `main`. Pushing the tag starts the release:
@@ -70,11 +70,16 @@ and ffmpeg.
    git push origin v1.2.3
    ```
 
-5. Once it's released, run the Homebrew workflow by hand to check the install:
-   `gh workflow run homebrew.yml`.
+5. Once it's released, open a second pull request for Homebrew. In
+   `Formula/undertone.rb`, put the new version in `url` and the new checksum in
+   `sha256`. This shows the checksum:
 
-Tag soon after merging. The formula on `main` already points to the new tag, so
-Homebrew installs fail until it exists.
+   ```sh
+   gh release download v1.2.3 -p '*.sha256' -O -
+   ```
+
+   The pull request tries a real install. Homebrew users get the new version once
+   it's merged.
 
 The release workflow tests, builds an app for Apple silicon and Intel, and
 publishes it on GitHub. If the repository variable `PUBLISH_CRATE` is `true`, it

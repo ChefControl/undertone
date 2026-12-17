@@ -1,15 +1,16 @@
 class Undertone < Formula
   desc "Lower your music while Claude speaks, and while you talk back"
   homepage "https://github.com/ChefControl/undertone"
-  url "https://github.com/ChefControl/undertone.git", tag: "v0.2.0"
+  url "https://github.com/ChefControl/undertone/releases/download/v0.2.0/Undertone.zip"
+  sha256 "4cfa679a9dedba79e26413f91d8c8b891e3edce19e2674af72d71d85c5c019cd"
   license any_of: ["MIT", "Apache-2.0"]
-  head "https://github.com/ChefControl/undertone.git", branch: "main"
 
-  depends_on "rust" => :build
   depends_on macos: :sonoma
 
   def install
-    system "cargo", "install", *std_cargo_args
+    # Homebrew has already stepped into Undertone.app. `undertone install` puts
+    # the app together again from this one file.
+    bin.install "Contents/MacOS/undertone"
   end
 
   def caveats
@@ -20,8 +21,9 @@ class Undertone < Formula
   end
 
   test do
-    assert_match(/^undertone \d+\.\d+\.\d+$/, shell_output("#{bin}/undertone --version"))
+    assert_match "undertone #{version}", shell_output("#{bin}/undertone --version")
     system bin/"undertone", "install", "--dir", testpath
     assert_path_exists testpath/"Undertone.app/Contents/MacOS/undertone"
+    system "/usr/bin/codesign", "--verify", "--strict", testpath/"Undertone.app"
   end
 end
