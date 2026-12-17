@@ -5,6 +5,11 @@ class Undertone < Formula
   sha256 "4cfa679a9dedba79e26413f91d8c8b891e3edce19e2674af72d71d85c5c019cd"
   license any_of: ["MIT", "Apache-2.0"]
 
+  bottle do
+    root_url "https://github.com/ChefControl/undertone/releases/download/v0.2.0"
+    sha256 cellar: :any_skip_relocation, all: "1cb7a31526371dfef1ff6da6121036e3fb498b1667f2f07da87e2e90dae583e6"
+  end
+
   depends_on macos: :sonoma
 
   def install

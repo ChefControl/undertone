@@ -70,12 +70,11 @@ and ffmpeg.
    git push origin v1.2.3
    ```
 
-5. Once it's released, open a second pull request for Homebrew. In
-   `Formula/undertone.rb`, put the new version in `url` and the new checksum in
-   `sha256`. This shows the checksum:
+5. Once it's released, open a second pull request for Homebrew. The release comes
+   with a formula that has the new version and checksums, so take that:
 
    ```sh
-   gh release download v1.2.3 -p '*.sha256' -O -
+   gh release download v1.2.3 -p undertone.rb -D Formula --clobber
    ```
 
    The pull request tries a real install. Homebrew users get the new version once
