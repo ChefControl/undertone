@@ -37,12 +37,14 @@ jobs:
           ./undertone install --dir dist
           ditto -c -k --keepParent dist/Undertone.app dist/Undertone.zip
           (cd dist && shasum -a 256 Undertone.zip > Undertone.zip.sha256)
+      - name: Pack it for Homebrew
+        run: .github/homebrew.sh "${TAG#v}" dist
       - name: Publish on GitHub
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           awk -v v="${TAG#v}" '/^## \[/{on=index($0,"[" v "]")} on && !/^## \[/' CHANGELOG.md > notes.md
-          gh release create "$TAG" dist/Undertone.zip dist/Undertone.zip.sha256 --title "$TAG" --notes-file notes.md
+          gh release create "$TAG" dist/Undertone.zip dist/Undertone.zip.sha256 dist/*.bottle.tar.gz dist/undertone.rb --title "$TAG" --notes-file notes.md
 
   crate:
     if: vars.PUBLISH_CRATE == 'true'

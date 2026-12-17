@@ -18,5 +18,7 @@ jobs:
       - run: brew tap ChefControl/undertone https://github.com/ChefControl/undertone
       - run: cp Formula/undertone.rb "$(brew --repository ChefControl/undertone)/Formula/"
       - run: brew style ChefControl/undertone/undertone
-      - run: brew install ChefControl/undertone/undertone
+      # Without the bottle it can still work here, but not on Macs with outdated
+      # developer tools.
+      - run: brew install --force-bottle ChefControl/undertone/undertone
       - run: brew test ChefControl/undertone/undertone
