@@ -1,5 +1,5 @@
 //! Rows for the menu that take a click without closing it, like the ones in
-//! macOS's own Sound and Wi-Fi menus. The layout is in design/menubar/ADVICE.md.
+//! macOS's own Sound and Wi-Fi menus.
 
 use std::cell::{Cell, RefCell};
 
@@ -537,8 +537,7 @@ define_class!(
 
 impl App {
     /// The app itself. The first call has to come before any other use of it.
-    pub fn shared(mtm: MainThreadMarker) -> Retained<NSApplication> {
-        let _ = mtm;
+    pub fn shared(_mtm: MainThreadMarker) -> Retained<NSApplication> {
         unsafe { msg_send![Self::class(), sharedApplication] }
     }
 

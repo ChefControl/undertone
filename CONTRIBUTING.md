@@ -48,10 +48,11 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
-## The demo
+## The demo and app icon
 
-`docs/demo.gif` is made from `design/demo.html`. Run `design/render.sh` to make it
-again. It needs Chrome, Node and ffmpeg.
+`docs/demo.gif` is made from `design/demo.html`, and `assets/Undertone.icns` from
+`design/icon.svg`. Run `design/render.sh` to make both again. It needs Chrome, Node
+and ffmpeg.
 
 ## Release
 

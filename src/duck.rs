@@ -15,9 +15,9 @@ pub trait Player {
 
 /// Turns loudness into "speaking" or "not speaking". Times are in seconds.
 pub struct SpeechGate {
-    pub threshold: f32,
+    threshold: f32,
     /// Sound must last this long to count, so clicks are ignored.
-    pub onset: f64,
+    onset: f64,
     /// Stay on through gaps this long, so pauses between sentences don't count.
     pub hold: f64,
     /// How voice-like a sound must be to start, and then to carry on.

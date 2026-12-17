@@ -363,9 +363,11 @@ impl Controller {
 fn apps_to_list(chosen: &[String]) -> Vec<String> {
     let offered = VOICE_APPS.into_iter().filter(|app| apps::is_installed(app));
     let mut list: Vec<String> = offered.map(String::from).collect();
-    list.extend(chosen.iter().filter(|app| !VOICE_APPS.contains(&app.as_str())).cloned());
-    let deleted = chosen.iter().filter(|app| !list.contains(app)).cloned().collect::<Vec<_>>();
-    list.extend(deleted);
+    for app in chosen {
+        if !list.contains(app) {
+            list.push(app.clone());
+        }
+    }
     list
 }
 
