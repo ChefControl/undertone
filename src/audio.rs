@@ -112,15 +112,22 @@ struct Process {
     owner: Option<String>,
 }
 
+impl Process {
+    fn is_known(&self) -> bool {
+        self.pid != 0 && (!self.bundle_id.is_empty() || self.owner.is_some())
+    }
+}
+
 /// Every process that uses audio.
 #[derive(Default)]
 pub struct Processes(HashMap<AudioObjectID, Process>);
 
 impl Processes {
-    /// Looks up new processes only, as this runs several times a second.
+    /// Looks up new processes only, as this runs several times a second, and
+    /// those it couldn't identify before.
     pub fn refresh(&mut self) {
         let objects = process_objects();
-        self.0.retain(|object, _| objects.contains(object));
+        self.0.retain(|object, process| objects.contains(object) && process.is_known());
         for object in objects {
             self.0.entry(object).or_insert_with(|| {
                 let pid = read_u32(object, kAudioProcessPropertyPID).map_or(0, |pid| pid as i32);
@@ -319,6 +326,10 @@ fn sample_rate(device: AudioObjectID) -> Option<f64> {
     (status == 0 && value > 0.0).then_some(value)
 }
 
+fn device_name(device: AudioObjectID) -> String {
+    read_string(device, kAudioObjectPropertyName).unwrap_or_default()
+}
+
 impl Mic {
     fn open(device: AudioObjectID) -> Result<Mic, String> {
         let rate = sample_rate(device).ok_or("can't read its sample rate")?;
@@ -435,46 +446,92 @@ impl Listener {
         }
     }
 
-    /// The microphone the app is recording from, if it is.
-    pub fn mic_in_use(&self) -> Option<AudioObjectID> {
+    /// The microphones the app is recording from.
+    pub fn mics_in_use(&self) -> impl Iterator<Item = AudioObjectID> {
         self.processes
             .iter()
             .filter(|&&p| read_u32(p, kAudioProcessPropertyIsRunningInput) == Some(1))
-            .find_map(|&p| {
+            .filter_map(|&p| {
                 read_list(p, input_address(kAudioProcessPropertyDevices)).first().copied()
             })
     }
 }
 
-/// Listens to whichever microphone an app is using.
+/// Listens to the microphones apps are using. Usually that's one, but two apps
+/// can each use their own.
 #[derive(Default)]
 pub struct MicListener {
-    mic: Option<Mic>,
-    /// The mic last tried, so a failure isn't retried several times a second.
-    device: Option<AudioObjectID>,
+    /// A mic that couldn't be opened stays in the list, so it isn't retried
+    /// several times a second.
+    mics: Vec<(AudioObjectID, Option<Mic>)>,
 }
 
 impl MicListener {
-    /// Returns a line for the log when something changed.
-    pub fn follow(&mut self, device: Option<AudioObjectID>) -> Option<String> {
-        if device == self.device {
-            return None;
-        }
-        self.mic = None;
-        self.device = device;
-        let Some(device) = device else { return Some("mic: stopped listening".into()) };
-        let name = read_string(device, kAudioObjectPropertyName).unwrap_or_default();
-        Some(match Mic::open(device) {
-            Ok(mic) => {
-                self.mic = Some(mic);
-                format!("mic: listening to {name}")
+    /// Opens and closes microphones to match. Returns lines for the log.
+    pub fn follow(&mut self, devices: &[AudioObjectID]) -> Vec<String> {
+        let mut lines = Vec::new();
+        self.mics.retain(|(device, _)| {
+            let keep = devices.contains(device);
+            if !keep {
+                lines.push(format!("mic: stopped listening to {}", device_name(*device)));
             }
-            Err(e) => format!("mic: {name}: {e}"),
-        })
+            keep
+        });
+        for &device in devices {
+            if self.mics.iter().any(|(known, _)| *known == device) {
+                continue;
+            }
+            let name = device_name(device);
+            let mic = Mic::open(device);
+            lines.push(match &mic {
+                Ok(_) => format!("mic: listening to {name}"),
+                Err(e) => format!("mic: {name}: {e}"),
+            });
+            self.mics.push((device, mic.ok()));
+        }
+        lines
     }
 
-    /// Voice score and loudest sample since the last call, zero while closed.
+    /// The best voice score and loudest sample since the last call, zero while
+    /// closed.
     pub fn take(&mut self) -> (f32, f32) {
-        self.mic.as_mut().map_or((0.0, 0.0), |mic| mic.voice.poll())
+        let heard = self.mics.iter_mut().filter_map(|(_, mic)| mic.as_mut());
+        heard
+            .map(|mic| mic.voice.poll())
+            .fold((0.0, 0.0), |(score, peak), (s, p)| (f32::max(score, s), f32::max(peak, p)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn process(pid: i32, bundle_id: &str, owner: Option<&str>) -> Process {
+        Process { object: 1, pid, bundle_id: bundle_id.into(), owner: owner.map(String::from) }
+    }
+
+    #[test]
+    fn matches_an_app_by_its_own_processes_and_those_it_owns() {
+        let copilot = Target::App("com.github.githubapp".into());
+        assert!(copilot.matches(&process(5, "com.github.githubapp", None)));
+        assert!(copilot.matches(&process(5, "com.github.githubapp.helper", None)));
+        let web_view = process(5, "com.apple.WebKit.GPU", Some("com.github.githubapp"));
+        assert!(copilot.matches(&web_view));
+        assert!(!copilot.matches(&process(5, "com.apple.WebKit.GPU", Some("com.apple.Safari"))));
+        assert!(!copilot.matches(&process(5, "", None)));
+    }
+
+    #[test]
+    fn never_listens_to_itself() {
+        let me = process(std::process::id() as i32, "", Some("com.apple.Terminal"));
+        assert!(!Target::App("com.apple.Terminal".into()).matches(&me));
+    }
+
+    #[test]
+    fn looks_again_at_a_process_it_could_not_identify() {
+        assert!(!process(0, "com.a", None).is_known());
+        assert!(!process(5, "", None).is_known());
+        assert!(process(5, "com.a", None).is_known());
+        assert!(process(5, "", Some("com.a")).is_known());
     }
 }

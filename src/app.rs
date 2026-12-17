@@ -69,7 +69,10 @@ define_class!(
     unsafe impl NSApplicationDelegate for Controller {
         #[unsafe(method(applicationWillTerminate:))]
         fn will_terminate(&self, _n: &NSNotification) {
-            self.ivars().engine.borrow_mut().shut_down();
+            // If it's busy, the next start puts the volume back.
+            if let Ok(mut engine) = self.ivars().engine.try_borrow_mut() {
+                engine.shut_down();
+            }
         }
     }
 
@@ -137,8 +140,7 @@ define_class!(
         }
         #[unsafe(method(tryIt:))]
         fn try_it(&self, _s: &NSMenuItem) {
-            self.ivars().engine.borrow_mut().try_it();
-            self.draw();
+            self.with_engine(Engine::try_it);
         }
         #[unsafe(method(openLog:))]
         fn open_log(&self, _s: &NSMenuItem) {
@@ -182,13 +184,23 @@ impl Controller {
         unsafe { msg_send![super(this), init] }
     }
 
-    fn change(&self, edit: impl FnOnce(&mut Settings)) {
-        {
-            let mut engine = self.ivars().engine.borrow_mut();
-            edit(&mut engine.settings);
-            engine.settings.save();
+    /// Runs `act` on the engine, then redraws. A permission dialog keeps the
+    /// engine busy but lets clicks through, and those are ignored.
+    fn with_engine(&self, act: impl FnOnce(&mut Engine)) {
+        if let Ok(mut engine) = self.ivars().engine.try_borrow_mut() {
+            act(&mut engine);
+        } else {
+            // The slider has moved by itself, so it has to be put back.
+            *self.ivars().shown.borrow_mut() = None;
         }
         self.draw();
+    }
+
+    fn change(&self, edit: impl FnOnce(&mut Settings)) {
+        self.with_engine(|engine| {
+            edit(&mut engine.settings);
+            engine.settings.save();
+        });
     }
 
     fn add_to_menu_bar(&self) {
@@ -405,4 +417,19 @@ pub fn run(target: Option<Target>) {
         NSRunLoop::currentRunLoop().addTimer_forMode(&timer, NSRunLoopCommonModes);
     }
     app.run();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lists_every_chosen_app_once_even_if_deleted() {
+        let chosen = ["com.example.deleted", apps::CLAUDE, "com.apple.finder"].map(String::from);
+        let list = apps_to_list(&chosen);
+        for app in &chosen {
+            assert_eq!(list.iter().filter(|a| *a == app).count(), 1, "{app} in {list:?}");
+        }
+        assert!(!apps_to_list(&[]).contains(&chosen[0]));
+    }
 }

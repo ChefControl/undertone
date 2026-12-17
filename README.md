@@ -65,12 +65,11 @@ If you change the volume while the music is lowered, Undertone leaves it alone.
 
 Undertone starts with Claude only. Under **Apps to listen to** you can tick as
 many apps as you like, and the menu stays open while you do. It offers ChatGPT and
-GitHub Copilot if you have them, and macOS's own Speak selection (Option-Esc).
-**Other app…** adds any other, such as Visual Studio Code.
+GitHub Copilot if you have them, and on macOS 27 the Mac's own Speak selection
+(Option-Esc). **Other app…** adds any other, such as Visual Studio Code.
 
 Undertone recognizes a voice by its sound, so an app needs no plugin. It has heard
-Claude, ChatGPT and Speak selection for real, the last one on macOS 27 only. If an
-app doesn't work, please
+Claude, ChatGPT and Speak selection for real. If an app doesn't work, please
 [open an issue](https://github.com/ChefControl/undertone/issues).
 
 - **Any voice in a chosen app counts.** If you choose a browser, a video with
@@ -82,7 +81,8 @@ app doesn't work, please
 
 Undertone never records, stores or sends audio. Sound stays in memory for about a
 second while a small [voice detector](https://github.com/pykeio/earshot) on your
-Mac decides whether it's a voice. Undertone makes no network connections.
+Mac decides whether it's a voice. While Undertone is off, it doesn't listen at
+all. It makes no network connections.
 
 It keeps a log of when voices start and stop, how loud they were, and which
 microphone was used, but never what was said. It's in

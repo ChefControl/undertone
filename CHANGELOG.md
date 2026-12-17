@@ -10,7 +10,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 - A new menu with switches, a volume slider and app icons. It stays open while you
   change things, also from the keyboard.
 - A menu bar icon of its own: a note with a speech bubble for a flag.
-- Can lower the music while macOS reads selected text aloud.
+- Can lower the music while macOS 27 reads selected text aloud.
+- Stops listening altogether while it's off.
 - Recognizes sound that an app plays through a web view or a command it runs.
 - `undertone run --bundle` takes a whole bundle ID, or whole parts of one from the
   start, and no longer matches partway through a word.

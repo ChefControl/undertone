@@ -7,6 +7,10 @@ use crate::apps::CLAUDE;
 /// How loud the music stays while someone speaks, as a share of its volume.
 pub const LEVELS: [isize; 5] = [0, 20, 40, 60, 80];
 
+pub fn level_name(level: isize) -> String {
+    if level == 0 { "Silent".into() } else { format!("{level}%") }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub enabled: bool,

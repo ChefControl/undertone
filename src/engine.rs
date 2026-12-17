@@ -8,7 +8,7 @@ use crate::audio::{self, Listener, MicListener, MicPermission, Processes, Stream
 use crate::duck::{self, Ducker, Player, SpeechGate};
 use crate::files::{log, rescue_path};
 use crate::player::{App, PLAYERS};
-use crate::settings::Settings;
+use crate::settings::{Settings, level_name};
 
 /// How often to look for new processes, players, microphones and permissions.
 pub const LOOK_AROUND: f64 = 0.25;
@@ -124,13 +124,22 @@ impl Source {
     }
 }
 
+/// Whom to listen to: nobody while Undertone is off.
+fn targets(only: Option<&Target>, settings: &Settings) -> Vec<Target> {
+    match only {
+        _ if !settings.enabled => Vec::new(),
+        Some(target) => vec![target.clone()],
+        None => settings.apps.iter().cloned().map(Target::App).collect(),
+    }
+}
+
 pub struct Engine {
     start: Instant,
     /// What the command line asked for, instead of the apps in the settings.
     only: Option<Target>,
     processes: Processes,
     sources: Vec<Source>,
-    mic: MicListener,
+    mics: MicListener,
     you: Talker,
     players: Vec<Ducker<App>>,
     pub settings: Settings,
@@ -152,7 +161,7 @@ impl Engine {
             only,
             processes: Processes::default(),
             sources: Vec::new(),
-            mic: MicListener::default(),
+            mics: MicListener::default(),
             you: Talker::new("you".into(), SpeechGate::for_mic()),
             saved: vec![None; players.len()],
             greeted: vec![false; players.len()],
@@ -185,7 +194,7 @@ impl Engine {
         for source in &mut self.sources {
             source.listen(now);
         }
-        self.you.update(now, self.mic.take());
+        self.you.update(now, self.mics.take());
 
         let lower = self.settings.enabled && self.someone_talks(now);
         for d in &mut self.players {
@@ -229,8 +238,11 @@ impl Engine {
         let wanted = self.settings.enabled
             && self.settings.while_i_talk
             && permission == MicPermission::Granted;
-        let in_use = self.sources.iter().find_map(|s| s.listener.mic_in_use());
-        if let Some(line) = self.mic.follow(in_use.filter(|_| wanted)) {
+        let mut in_use: Vec<_> =
+            self.sources.iter().filter(|_| wanted).flat_map(|s| s.listener.mics_in_use()).collect();
+        in_use.sort_unstable();
+        in_use.dedup();
+        for line in self.mics.follow(&in_use) {
             log(&line);
         }
     }
@@ -242,10 +254,7 @@ impl Engine {
 
     /// Starts and stops listening as apps are chosen, leaving the others alone.
     fn pick_sources(&mut self) {
-        let wanted: Vec<_> = match &self.only {
-            Some(target) => vec![target.clone()],
-            None => self.settings.apps.iter().cloned().map(Target::App).collect(),
-        };
+        let wanted = targets(self.only.as_ref(), &self.settings);
         if self.sources.iter().map(|s| &s.target).eq(&wanted) {
             return;
         }
@@ -256,7 +265,8 @@ impl Engine {
             self.sources.push(source);
         }
         let names: Vec<_> = self.sources.iter().map(|s| s.talker.name.as_str()).collect();
-        log(&format!("apps to listen to: {}", names.join(", ")));
+        let names = if names.is_empty() { "none".into() } else { names.join(", ") };
+        log(&format!("apps to listen to: {names}"));
     }
 
     /// The first message to a player is slow and may bring up a permission
@@ -324,7 +334,7 @@ impl Engine {
         } else if self.you.talking {
             "You're talking".into()
         } else if self.is_trying() {
-            format!("Trying {}%", self.settings.level)
+            format!("Trying {}", level_name(self.settings.level).to_lowercase())
         } else if self.sources.is_empty() {
             "No apps chosen".into()
         } else if !self.sources.iter().any(|s| s.listener.is_listening()) {
@@ -353,5 +363,21 @@ impl Engine {
         }
         self.save_rescue();
         log("quit");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn listens_to_nobody_while_off() {
+        let mut settings = Settings { apps: vec!["com.a".into()], ..Settings::default() };
+        let chosen = vec![Target::App("com.a".into())];
+        assert_eq!(targets(None, &settings), chosen);
+        assert_eq!(targets(Some(&Target::Pid(5)), &settings), [Target::Pid(5)]);
+        settings.enabled = false;
+        assert_eq!(targets(None, &settings), []);
+        assert_eq!(targets(Some(&Target::Pid(5)), &settings), []);
     }
 }

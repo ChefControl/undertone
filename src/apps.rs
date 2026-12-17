@@ -4,11 +4,15 @@ use std::ffi::CStr;
 
 use objc2::rc::Retained;
 use objc2_app_kit::{NSImage, NSWorkspace};
-use objc2_foundation::{NSBundle, NSFileManager, NSSize, NSString};
+use objc2_foundation::{
+    NSBundle, NSFileManager, NSOperatingSystemVersion, NSProcessInfo, NSSize, NSString,
+};
 
 pub const CLAUDE: &str = "com.anthropic.claudefordesktop";
 
-/// The part of macOS that reads selected text aloud, with Option-Esc.
+/// The part of macOS that reads selected text aloud, with Option-Esc. Older
+/// versions may use another, so it's only offered from macOS 27, where this was
+/// seen to work.
 pub const SPEAK_SELECTION: &str = "com.apple.accessibility.AXVisualSupportAgent";
 
 /// Apps with a voice that the menu offers when they're installed.
@@ -32,7 +36,9 @@ fn path_of(app: &str) -> Option<String> {
 }
 
 pub fn is_installed(app: &str) -> bool {
-    app == SPEAK_SELECTION || path_of(app).is_some()
+    let macos_27 = NSOperatingSystemVersion { majorVersion: 27, minorVersion: 0, patchVersion: 0 };
+    let recent = || NSProcessInfo::processInfo().isOperatingSystemAtLeastVersion(macos_27);
+    path_of(app).is_some() && (app != SPEAK_SELECTION || recent())
 }
 
 /// The name people know the app by, or its bundle ID if it isn't installed.
@@ -94,6 +100,7 @@ fn outer_app(path: &str) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use objc2_app_kit::NSRunningApplication;
 
     #[test]
     fn an_app_covers_its_helpers_but_not_its_namesakes() {
@@ -109,6 +116,16 @@ mod tests {
         let helper = "/Applications/A.app/Contents/Frameworks/A Helper.app/Contents/MacOS/A Helper";
         assert_eq!(outer_app(helper), Some("/Applications/A.app"));
         assert_eq!(outer_app("/usr/bin/say"), None);
+    }
+
+    /// Fails if macOS ever drops or changes the undocumented call in `owner`.
+    #[test]
+    fn finds_the_app_behind_a_process() {
+        let finder = NSString::from_str("com.apple.finder");
+        let running = NSRunningApplication::runningApplicationsWithBundleIdentifier(&finder);
+        let pid = running.firstObject().expect("Finder is running").processIdentifier();
+        assert_eq!(owner(pid).as_deref(), Some("com.apple.finder"));
+        assert_eq!(owner(-1), None);
     }
 
     #[test]

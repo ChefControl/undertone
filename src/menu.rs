@@ -11,6 +11,8 @@ use objc2::{
 use objc2_app_kit::*;
 use objc2_foundation::*;
 
+use crate::settings::level_name;
+
 const WIDTH: f64 = 296.0;
 const INSET: f64 = 14.0;
 const ICON: f64 = 20.0;
@@ -476,8 +478,7 @@ impl Level {
     }
 
     pub fn set(&self, level: isize) {
-        let text = if level == 0 { "Silent".into() } else { format!("{level}%") };
-        let text = NSString::from_str(&text);
+        let text = NSString::from_str(&level_name(level));
         self.value.setStringValue(&text);
         self.slider.setAccessibilityValueDescription(Some(&text));
         if self.slider.integerValue() != level {
