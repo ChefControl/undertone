@@ -18,6 +18,11 @@ pub struct App {
 pub const PLAYERS: [(&str, &str); 2] =
     [("Spotify", "com.spotify.client"), ("Apple Music", "com.apple.Music")];
 
+/// Listening to a player would let a song lower itself.
+pub fn is_player(app: &str) -> bool {
+    PLAYERS.iter().any(|&(_, id)| id == app)
+}
+
 impl App {
     pub fn new(name: &'static str, bundle_id: &'static str) -> Self {
         App { name, bundle_id, status_script: None, last_error: None }

@@ -50,6 +50,10 @@ function titleArt(){
  }).join(''),0,.92);
 }
 const note=(c=ink)=>path('M-6 -10L10 -13Q12 -13 12 -11V6C12 13 1 14 1 9Q1 5 9 4V-6L-4 -3V10C-4 16 -15 18 -15 13Q-15 9 -7 8V-8Q-7 -10 -6 -10',c);
+// The menu bar icon, from assets/menubar. Its bubble fills in while the music is lowered.
+const listeningIcon='M6.38 10.53V5.85C6.38 3.4 7.86 2 10.4 2H11.98C14.51 2 16 3.44 16 5.85C16 7.29 15.26 8.52 13.94 9.17Q14.03 10.27 14.82 11.41Q14.99 11.73 14.6 11.67Q12.24 11.23 10.75 9.7Q9.17 9.7 8.12 9.09V12.94C8.12 14.91 6.16 16 4.32 16C2.88 16 2 15.21 2 13.94C2 11.98 3.84 11.14 6.38 10.53ZM7.86 5.85C7.86 4.27 8.78 3.44 10.4 3.44H11.98C13.59 3.44 14.51 4.27 14.51 5.85S13.59 8.26 11.98 8.26H10.4C8.78 8.26 7.86 7.43 7.86 5.85Z';
+const loweredIcon='M6.38 10.53V5.85C6.38 3.4 7.86 2 10.4 2H11.98C14.51 2 16 3.44 16 5.85C16 7.29 15.26 8.52 13.94 9.17Q14.03 10.27 14.82 11.41Q14.99 11.73 14.6 11.67Q12.24 11.23 10.75 9.7Q9.17 9.7 8.12 9.09V12.94C8.12 14.91 6.16 16 4.32 16C2.88 16 2 15.21 2 13.94C2 11.98 3.84 11.14 6.38 10.53Z';
+const menuIcon=lowered=>`<path fill="${paper}" fill-rule="evenodd" transform="translate(-16 -16) scale(1.78)" d="${lowered?loweredIcon:listeningIcon}"/>`;
 const speaker=(c,quiet)=>path('M-13 -5H-8L-1 -11Q1 -13 1 -10V10Q1 13 -1 11L-8 5H-13Z',c)
  +line('M6 -5Q11 0 6 5'+(quiet?'':'M10 -9Q19 0 10 9'),2.7,c);
 function menuBar(duck){
@@ -59,21 +63,48 @@ function menuBar(duck){
  const wifi=path('M-15 -5Q0 -18 15 -5L12 -2Q0 -12 -12 -2ZM-10 0Q0 -9 10 0L7 3Q0 -3 -7 3ZM-5 5Q0 1 5 5L0 11Z');
  const search=oval(-2,-2,8,8,'none',3)+line('M4 4L11 11',3);
  const controls=box(-13,-11,26,10,5,ink)+oval(-7,-6,3,3,paper)+box(-13,2,26,10,5,ink)+oval(7,7,3,3,paper);
- return bar+box(927,3,48,37,9,ink)+at(951,21,duck?speaker(paper,true):note(paper),0,.85)
+ return bar+box(927,3,48,37,9,ink)+at(951,21,menuIcon(duck))
  +at(1013,21,battery)+at(1069,21,wifi)+at(1118,21,search)+at(1167,21,controls);
 }
+// Measured like the real menu, in src/menu.rs, then scaled up to fill the stage.
+const MENU=[755,49,1.36];
+const inMenu=body=>at(MENU[0],MENU[1],body,0,MENU[2]);
 function menu(){
+ const W=296,H=436,L=16,R=280;
  const command=line('M-3 -3H3V3H-3ZM-3 -3H-6A3 3 0 1 1 -3 -6ZM3 -3V-6A3 3 0 1 1 6 -3ZM3 3H6A3 3 0 1 1 3 6ZM-3 3V6A3 3 0 1 1 -6 3Z',2,grey);
- let s=loop(6,i=>`<g opacity=".036">${box(-i*1.4,3-i*.5,406+i*2.8,568+i*2,17+i,ink)}</g>`)
- +box(-1,-1,408,569,18,'#b79c54')+box(0,0,406,567,17,'#fffcf5');
- const tick=line('M18 -7L23 -2L33 -15',2.6);
- const row=(y,label,checked=false,x=44,c=ink)=>text(x,y,label,21,400,c)+(checked?at(x-44,y,tick):'');
- const rule=y=>box(15,y,376,1.3,0,'#dbd7ce');
- return at(751,49,s+rule(53)+row(89,'Lower music while Claude speaks',true)
- +row(128,'Lower music while I talk',true)+row(167,'Lower music to:',false,44,grey)
- +['Silent','20%','40%','60%','80%'].map((s,i)=>row(205+37*i,s,i===3,76)).join('')
- +rule(374)+row(410,'Open at login')+row(449,'Try it for 3 seconds')+row(488,'Open log')
- +rule(509)+row(545,'Quit Undertone')+'<g aria-label="⌘Q">'+at(353,537,command,0,.85)+text(382,545,'Q',21,400,grey,'end')+'</g>');
+ const label=(y,s,x=L)=>text(x,y+4.7,s,13);
+ const rule=y=>box(L,y-.5,R-L,1,0,'#dbd7ce');
+ const toggle=(y,on)=>box(R-32,y-9,32,18,9,on?red:'#d9d4c8')+oval(on?R-9:R-23,y,7,7,'#fff');
+ const round=(y,on)=>on?oval(R-9,y,8.5,8.5,red)+line(`M${R-12.6} ${y+.2}L${R-10} ${y+3}L${R-5.4} ${y-3}`,1.8,'#fff')
+  :oval(R-9,y,7.8,7.8,'none',1.2,'#b5afa3');
+ // Plain tiles stand in for the app icons.
+ const app=(y,name,on,fill)=>box(L,y-9,18,18,4.5,fill)+text(L+9,y+3.4,name.slice(0,2),9.5,700,'#fff','middle')+label(y,name,44)+round(y,on);
+ const bubble=path('M18 -6H30Q33 -6 33 -3V3Q33 6 30 6H23L19 9.5V6H18Q15 6 15 3V-3Q15 -6 18 -6Z','none',1.4)+line('M19 -2H29M19 2H26',1.3);
+ const slide=L+8+.75*(R-L-16);
+ return inMenu(loop(6,i=>`<g opacity=".036">${box(-i,2-i*.4,W+i*2,H+i*1.5,13+i,ink)}</g>`)
+ +box(-.7,-.7,W+1.4,H+1.4,13,'#b79c54')+box(0,0,W,H,12.5,'#fffcf5')
+ +text(L,24,'Undertone',14,650)+toggle(28,true)+rule(56.5)
+ +label(74,'Lower music to')+text(R,78.7,'60%',13,600,ink,'end')
+ +box(L,95,R-L,4,2,'#d9d4c8')+box(L,95,slide-L,4,2,red)
+ +loop(5,i=>oval(L+8+i*(R-L-16)/4,107,1,1,'#b5afa3'))
+ +oval(slide,97,8.6,8.6,'#d1cabb')+oval(slide,96.8,8,8,'#fff')
+ +oval(L+8,125,7,7)+path(`M${L+6} 121.6V128.4L${L+11.4} 125Z`,'#fffcf5')+label(125,'Try for 3 seconds',44)
+ +label(154,'Lower music while I talk')+toggle(154,true)+rule(175.5)
+ +text(L,197.3,'Apps to listen to',12,600,grey)
+ +app(220,'Claude',true,ink)+app(250,'ChatGPT',true,'#8a8274')
+ +at(0,280,bubble)+label(280,'macOS Speak selection',44)+round(280,false)
+ +line(`M${L+3} 310H${L+14}M${L+8.5} 304.5V315.5`,1.5)+label(310,'Other app…',44)+rule(330.5)
+ +label(352,'Open at login')+toggle(352,false)+label(381,'Open log')+rule(399.5)
+ +label(418,'Quit Undertone')+'<g aria-label="⌘Q">'+at(R-18,418,command,0,.53)+text(R,422.7,'Q',13,400,grey,'end')+'</g>');
+}
+// The line under the app's name, with a waveform while someone speaks.
+function statusLine(status,t){
+ const speaking=status!=='Listening';
+ const wave=loop(5,i=>{
+   const h=3+8*Math.abs(sin(t*9+i*1.9));
+   return box(16+i*3,40-h/2,1.7,h,.85,red);
+ });
+ return inMenu((speaking?wave:'')+text(speaking?36:16,44.3,status,12,400,grey));
 }
 const background=box(0,0,1200,675,0,sun)+titleArt()+menu();
 function meter(level){
@@ -189,7 +220,7 @@ const stage=document.getElementById('stage');
 window.renderAt=function renderAt(seconds){
  const t=seconds-Math.floor(seconds/window.DURATION)*window.DURATION;
  const {level,pose,status,voice,chime,voiceSize}=stateAt(t);
- stage.innerHTML=menuBar(level<1)+text(795,85,status,21,400,grey)
+ stage.innerHTML=menuBar(level<1)+statusLine(status,t)
    +music(t,pose,voiceSize)+performer(t,pose)+meter(level)+bubble('Claude',t,chime,true)+voice;
 };
 window.renderAt(0);

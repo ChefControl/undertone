@@ -6,16 +6,20 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 use block2::RcBlock;
 use objc2::rc::Retained;
-use objc2::runtime::{NSObject, ProtocolObject, Sel};
+use objc2::runtime::{NSObject, ProtocolObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::*;
 use objc2_foundation::*;
 use objc2_service_management::{SMAppService, SMAppServiceStatus};
 
+use crate::apps::{self, SPEAK_SELECTION, VOICE_APPS};
 use crate::audio::{self, MicPermission, Target};
 use crate::bundle;
 use crate::engine::{Engine, LOOK_AROUND};
 use crate::files::{log, log_path};
+use crate::icon::Icon;
+use crate::menu::{self, Header, Level, Mark, Row};
+use crate::player;
 use crate::settings::{LEVELS, Settings};
 
 const TICK: f64 = 0.03;
@@ -26,20 +30,32 @@ extern "C" fn on_signal(_: i32) {
     QUIT.store(true, Relaxed);
 }
 
-struct Ui {
-    item: Retained<NSStatusItem>,
-    status: Retained<NSMenuItem>,
-    enabled: Retained<NSMenuItem>,
-    while_i_talk: Retained<NSMenuItem>,
-    levels: Vec<Retained<NSMenuItem>>,
-    login: Retained<NSMenuItem>,
-    /// What the menu shows now, so it's only redrawn when that changes.
-    shown: RefCell<Option<(&'static str, &'static str, Settings)>>,
+/// The menu's rows, made anew each time it opens.
+struct Rows {
+    header: Header,
+    level: Level,
+    try_it: Row,
+    while_i_talk: Row,
+    apps: Vec<(String, Row)>,
+    login: Row,
+}
+
+/// What the menu and its icon show.
+#[derive(PartialEq)]
+struct Shown {
+    status: String,
+    voice: bool,
+    trying: bool,
+    icon: Icon,
+    settings: Settings,
 }
 
 struct Ivars {
     engine: RefCell<Engine>,
-    ui: OnceCell<Ui>,
+    item: OnceCell<Retained<NSStatusItem>>,
+    rows: RefCell<Option<Rows>>,
+    /// So they're only redrawn when something changed.
+    shown: RefCell<Option<Shown>>,
 }
 
 define_class!(
@@ -53,7 +69,28 @@ define_class!(
     unsafe impl NSApplicationDelegate for Controller {
         #[unsafe(method(applicationWillTerminate:))]
         fn will_terminate(&self, _n: &NSNotification) {
-            self.ivars().engine.borrow_mut().shut_down();
+            // If it's busy, the next start puts the volume back.
+            if let Ok(mut engine) = self.ivars().engine.try_borrow_mut() {
+                engine.shut_down();
+            }
+        }
+    }
+
+    unsafe impl NSMenuDelegate for Controller {
+        /// Runs each time the menu opens. Apps may have come or gone by then.
+        #[unsafe(method(menuNeedsUpdate:))]
+        fn menu_needs_update(&self, menu: &NSMenu) {
+            self.fill(menu);
+        }
+
+        #[unsafe(method(menuWillOpen:))]
+        fn menu_will_open(&self, menu: &NSMenu) {
+            menu::set_open(Some(menu));
+        }
+
+        #[unsafe(method(menuDidClose:))]
+        fn menu_did_close(&self, _menu: &NSMenu) {
+            menu::set_open(None);
         }
     }
 
@@ -67,17 +104,43 @@ define_class!(
             self.change(|s| s.while_i_talk = !s.while_i_talk);
         }
         #[unsafe(method(pickLevel:))]
-        fn pick_level(&self, sender: &NSMenuItem) {
-            self.change(|s| s.level = sender.tag());
+        fn pick_level(&self, sender: &NSSlider) {
+            self.change(|s| s.level = sender.integerValue());
+        }
+        #[unsafe(method(toggleApp:))]
+        fn toggle_app(&self, sender: &NSMenuItem) {
+            let app = sender.representedObject().and_then(|o| o.downcast::<NSString>().ok());
+            if let Some(app) = app {
+                let app = app.to_string();
+                self.change(|s| match s.apps.iter().position(|a| *a == app) {
+                    Some(i) => _ = s.apps.remove(i),
+                    None => s.apps.push(app),
+                });
+            }
+        }
+        #[unsafe(method(addApp:))]
+        fn add_app(&self, _s: &NSMenuItem) {
+            let app = self.ask_for_app();
+            // Give the focus back, or the menu shuts itself the next time it opens.
+            NSApplication::sharedApplication(self.mtm()).hide(None);
+            if let Some(app) = app {
+                self.change(|s| {
+                    if !s.apps.contains(&app) {
+                        s.apps.push(app);
+                    }
+                });
+            }
         }
         #[unsafe(method(toggleLogin:))]
         fn toggle_login(&self, _s: &NSMenuItem) {
             toggle_login_item();
-            self.draw_login();
+            if let Some(rows) = &*self.ivars().rows.borrow() {
+                rows.login.set_on(opens_at_login());
+            }
         }
         #[unsafe(method(tryIt:))]
         fn try_it(&self, _s: &NSMenuItem) {
-            self.ivars().engine.borrow_mut().try_it();
+            self.with_engine(Engine::try_it);
         }
         #[unsafe(method(openLog:))]
         fn open_log(&self, _s: &NSMenuItem) {
@@ -110,119 +173,185 @@ fn toggle_login_item() {
     }
 }
 
-fn check(item: &NSMenuItem, on: bool) {
-    item.setState(if on { NSControlStateValueOn } else { NSControlStateValueOff });
-}
-
 impl Controller {
     fn new(mtm: MainThreadMarker, engine: Engine) -> Retained<Self> {
-        let this =
-            Self::alloc(mtm).set_ivars(Ivars { engine: RefCell::new(engine), ui: OnceCell::new() });
+        let this = Self::alloc(mtm).set_ivars(Ivars {
+            engine: RefCell::new(engine),
+            item: OnceCell::new(),
+            rows: RefCell::default(),
+            shown: RefCell::default(),
+        });
         unsafe { msg_send![super(this), init] }
     }
 
+    /// Runs `act` on the engine, then redraws. A permission dialog keeps the
+    /// engine busy but lets clicks through, and those are ignored.
+    fn with_engine(&self, act: impl FnOnce(&mut Engine)) {
+        if let Ok(mut engine) = self.ivars().engine.try_borrow_mut() {
+            act(&mut engine);
+        } else {
+            // The slider has moved by itself, so it has to be put back.
+            *self.ivars().shown.borrow_mut() = None;
+        }
+        self.draw();
+    }
+
     fn change(&self, edit: impl FnOnce(&mut Settings)) {
-        {
-            let mut engine = self.ivars().engine.borrow_mut();
+        self.with_engine(|engine| {
             edit(&mut engine.settings);
             engine.settings.save();
-        }
-        self.draw();
+        });
     }
 
-    fn add(&self, menu: &NSMenu, title: &str, action: Option<Sel>) -> Retained<NSMenuItem> {
-        let item = unsafe {
-            NSMenuItem::initWithTitle_action_keyEquivalent(
-                NSMenuItem::alloc(self.mtm()),
-                &NSString::from_str(title),
-                action,
-                &NSString::new(),
-            )
-        };
-        if action.is_some() {
-            unsafe { item.setTarget(Some(self)) };
-        }
-        menu.addItem(&item);
-        item
-    }
-
-    fn build_menu(&self) {
+    fn add_to_menu_bar(&self) {
         let mtm = self.mtm();
         let menu = NSMenu::new(mtm);
-        let line = || menu.addItem(&NSMenuItem::separatorItem(mtm));
-
-        let status = self.add(&menu, "Starting", None);
-        line();
-        let enabled = self.add(&menu, "Lower music while Claude speaks", Some(sel!(toggle:)));
-        let while_i_talk =
-            self.add(&menu, "Lower music while I talk", Some(sel!(toggleWhileITalk:)));
-        self.add(&menu, "Lower music to:", None);
-        let levels = LEVELS
-            .iter()
-            .map(|&level| {
-                let title = if level == 0 { "Silent".into() } else { format!("{level}%") };
-                let item = self.add(&menu, &title, Some(sel!(pickLevel:)));
-                item.setTag(level);
-                item.setIndentationLevel(1);
-                item
-            })
-            .collect();
-        line();
-        // Only an app can be a login item, not a bare binary.
-        let login = bundle::is_bundled().then_some(sel!(toggleLogin:));
-        let login = self.add(&menu, "Open at login", login);
-        self.add(&menu, "Try it for 3 seconds", Some(sel!(tryIt:)));
-        self.add(&menu, "Open log", Some(sel!(openLog:)));
-        line();
-        let quit = self.add(&menu, "Quit Undertone", Some(sel!(terminate:)));
-        quit.setKeyEquivalent(&NSString::from_str("q"));
-        unsafe { quit.setTarget(Some(&NSApplication::sharedApplication(mtm))) };
-
-        let item = NSStatusBar::systemStatusBar().statusItemWithLength(NSVariableStatusItemLength);
+        menu.setAutoenablesItems(false);
+        menu.setDelegate(Some(ProtocolObject::from_ref(self)));
+        self.fill(&menu);
+        let item = NSStatusBar::systemStatusBar().statusItemWithLength(NSSquareStatusItemLength);
         item.setMenu(Some(&menu));
-        let shown = RefCell::default();
-        let ui = Ui { item, status, enabled, while_i_talk, levels, login, shown };
-        let _ = self.ivars().ui.set(ui);
+        let _ = self.ivars().item.set(item);
         self.draw();
-        self.draw_login();
     }
 
-    fn draw_login(&self) {
-        if let Some(ui) = self.ivars().ui.get() {
-            check(&ui.login, opens_at_login());
+    fn fill(&self, menu: &NSMenu) {
+        let Ok(engine) = self.ivars().engine.try_borrow() else { return };
+        let apps = engine.apps_can_change().then(|| apps_to_list(&engine.settings.apps));
+        drop(engine);
+        let mtm = self.mtm();
+        let add = |row: Row| {
+            menu.addItem(&row.item);
+            row
+        };
+        let line = || menu.addItem(&NSMenuItem::separatorItem(mtm));
+        menu.removeAllItems();
+
+        let header = Header::new(mtm, self, sel!(toggle:));
+        menu.addItem(&header.row.item);
+        line();
+        let level = Level::new(mtm, &LEVELS, self, sel!(pickLevel:));
+        menu.addItem(&level.item);
+        let play = menu::row_symbol("play.circle.fill");
+        let try_it = Row::new(mtm, 26.0, "Try for 3 seconds", play, Mark::None);
+        let try_it = add(try_it.does(self, sel!(tryIt:)));
+        let while_i_talk = Row::new(mtm, 32.0, "Lower music while I talk", None, Mark::Switch);
+        let while_i_talk = add(while_i_talk.does(self, sel!(toggleWhileITalk:)));
+        line();
+
+        let mut app_rows = Vec::new();
+        if let Some(apps) = apps {
+            menu.addItem(&menu::caption(mtm, "Apps to listen to"));
+            for app in apps {
+                let icon = if app == SPEAK_SELECTION {
+                    menu::row_symbol("text.bubble")
+                } else {
+                    Some(apps::icon(&app))
+                };
+                let row = Row::new(mtm, 30.0, &apps::title(&app), icon, Mark::Tick);
+                let row = add(row.does(self, sel!(toggleApp:)));
+                unsafe { row.item.setRepresentedObject(Some(&NSString::from_str(&app))) };
+                app_rows.push((app, row));
+            }
+            let other = Row::new(mtm, 30.0, "Other app…", menu::row_symbol("plus"), Mark::None);
+            add(other.closes_and_does(self, sel!(addApp:)));
+            line();
         }
+
+        let login =
+            add(Row::new(mtm, 32.0, "Open at login", None, Mark::Switch)
+                .does(self, sel!(toggleLogin:)));
+        login.set_on(opens_at_login());
+        // Only an app can be a login item, not a bare binary.
+        login.set_enabled(bundle::is_bundled());
+        let log = Row::new(mtm, 26.0, "Open log", None, Mark::None);
+        add(log.closes_and_does(self, sel!(openLog:)));
+        line();
+        let app = NSApplication::sharedApplication(mtm);
+        let quit = Row::new(mtm, 26.0, "Quit Undertone", None, Mark::Text("⌘Q"));
+        let quit = add(quit.closes_and_does(&app, sel!(terminate:)));
+        quit.item.setKeyEquivalent(&NSString::from_str("q"));
+
+        let rows = Rows { header, level, try_it, while_i_talk, apps: app_rows, login };
+        *self.ivars().rows.borrow_mut() = Some(rows);
+        *self.ivars().shown.borrow_mut() = None;
+        self.draw();
+    }
+
+    /// Lets the user pick any app, and returns its bundle ID.
+    fn ask_for_app(&self) -> Option<String> {
+        let mtm = self.mtm();
+        let panel = NSOpenPanel::openPanel(mtm);
+        panel.setMessage(Some(&NSString::from_str("Choose an app that talks to you.")));
+        panel.setPrompt(Some(&NSString::from_str("Listen")));
+        panel.setDirectoryURL(Some(&NSURL::fileURLWithPath(&NSString::from_str("/Applications"))));
+        // The replacements need another framework, or can leave the window behind.
+        #[allow(deprecated)]
+        {
+            panel.setAllowedFileTypes(Some(&NSArray::from_retained_slice(&[NSString::from_str(
+                "app",
+            )])));
+            NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
+        }
+        if panel.runModal() != NSModalResponseOK {
+            return None;
+        }
+        let path = panel.URL()?.path()?.to_string();
+        let problem = match apps::bundle_id(&path) {
+            Some(app) if player::is_player(&app) => {
+                "That's the music Undertone lowers, so a song would lower itself."
+            }
+            Some(app) => return Some(app),
+            None => "It has no bundle ID, so Undertone can't recognize its sound.",
+        };
+        let alert = NSAlert::new(mtm);
+        alert.setMessageText(&NSString::from_str("Undertone can't listen to this app"));
+        alert.setInformativeText(&NSString::from_str(problem));
+        alert.runModal();
+        None
     }
 
     fn draw(&self) {
-        let Some(ui) = self.ivars().ui.get() else { return };
         let Ok(engine) = self.ivars().engine.try_borrow() else { return };
-        let settings = engine.settings;
-        let text = engine.describe();
-        let symbol = if !settings.enabled {
-            "speaker.slash"
+        let icon = if !engine.settings.enabled {
+            Icon::Off
         } else if engine.is_lowered() {
-            "speaker.wave.1.fill"
+            Icon::Lowered
         } else {
-            "music.note"
+            Icon::Listening
         };
-        let wanted = Some((text, symbol, settings));
-        if *ui.shown.borrow() == wanted {
+        let new = Shown {
+            status: engine.describe(),
+            voice: engine.hears_a_voice(),
+            trying: engine.is_trying(),
+            icon,
+            settings: engine.settings.clone(),
+        };
+        drop(engine);
+        let mut shown = self.ivars().shown.borrow_mut();
+        if shown.as_ref() == Some(&new) {
             return;
         }
-        ui.status.setTitle(&NSString::from_str(text));
-        check(&ui.enabled, settings.enabled);
-        check(&ui.while_i_talk, settings.while_i_talk);
-        for item in &ui.levels {
-            check(item, item.tag() == settings.level);
+        if let Some(rows) = &*self.ivars().rows.borrow() {
+            let settings = &new.settings;
+            rows.header.set_status(&new.status, new.voice);
+            rows.header.row.set_on(settings.enabled);
+            rows.level.set(settings.level);
+            rows.try_it.set_enabled(settings.enabled && !new.trying);
+            rows.while_i_talk.set_on(settings.while_i_talk);
+            for (app, row) in &rows.apps {
+                row.set_on(settings.apps.contains(app));
+            }
         }
-        if let Some(button) = ui.item.button(self.mtm()) {
-            let image = NSImage::imageWithSystemSymbolName_accessibilityDescription(
-                &NSString::from_str(symbol),
-                Some(&NSString::from_str(&format!("Undertone: {text}"))),
-            );
-            button.setImage(image.as_deref());
+        let button = self.ivars().item.get().and_then(|item| item.button(self.mtm()));
+        if let Some(button) = button {
+            if let Some(image) = icon.image() {
+                button.setImage(Some(&image));
+            }
+            let label = format!("Undertone: {}", new.status);
+            button.setAccessibilityLabel(Some(&NSString::from_str(&label)));
         }
-        *ui.shown.borrow_mut() = wanted;
+        *shown = Some(new);
     }
 
     fn on_timer(&self, timer: &NSTimer) {
@@ -241,8 +370,21 @@ impl Controller {
     }
 }
 
+/// Voice apps that are installed, then any others chosen. A chosen app stays in
+/// the list after it's deleted, so it can still be turned off.
+fn apps_to_list(chosen: &[String]) -> Vec<String> {
+    let offered = VOICE_APPS.into_iter().filter(|app| apps::is_installed(app));
+    let mut list: Vec<String> = offered.map(String::from).collect();
+    for app in chosen {
+        if !list.contains(app) {
+            list.push(app.clone());
+        }
+    }
+    list
+}
+
 /// Runs the app until it's quit.
-pub fn run(target: Target) {
+pub fn run(target: Option<Target>) {
     let mtm = MainThreadMarker::new().expect("starts on the main thread");
     log(&format!("started, version {}", env!("CARGO_PKG_VERSION")));
     let handler = on_signal as extern "C" fn(i32) as libc::sighandler_t;
@@ -251,14 +393,14 @@ pub fn run(target: Target) {
         libc::signal(libc::SIGINT, handler);
     }
 
-    let app = NSApplication::sharedApplication(mtm);
+    let app = menu::App::shared(mtm);
     app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
     if audio::mic_permission() == MicPermission::NotAsked {
         audio::ask_for_mic();
     }
     let controller = Controller::new(mtm, Engine::new(target, Settings::load()));
     app.setDelegate(Some(ProtocolObject::from_ref(&*controller)));
-    controller.build_menu();
+    controller.add_to_menu_bar();
 
     // Without this, macOS slows the timers of apps with no window.
     let _awake = NSProcessInfo::processInfo().beginActivityWithOptions_reason(
@@ -275,4 +417,19 @@ pub fn run(target: Target) {
         NSRunLoop::currentRunLoop().addTimer_forMode(&timer, NSRunLoopCommonModes);
     }
     app.run();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lists_every_chosen_app_once_even_if_deleted() {
+        let chosen = ["com.example.deleted", apps::CLAUDE, "com.apple.finder"].map(String::from);
+        let list = apps_to_list(&chosen);
+        for app in &chosen {
+            assert_eq!(list.iter().filter(|a| *a == app).count(), 1, "{app} in {list:?}");
+        }
+        assert!(!apps_to_list(&[]).contains(&chosen[0]));
+    }
 }

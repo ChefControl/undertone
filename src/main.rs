@@ -1,14 +1,18 @@
-//! Undertone lowers your music while Claude speaks, and while you talk back.
+//! Undertone lowers your music while Claude or another app speaks, and while you
+//! talk back.
 
 #[cfg(not(target_os = "macos"))]
 compile_error!("Undertone only runs on macOS.");
 
 mod app;
+mod apps;
 mod audio;
 mod bundle;
 mod duck;
 mod engine;
 mod files;
+mod icon;
+mod menu;
 mod player;
 mod settings;
 mod voice;
@@ -19,10 +23,8 @@ use std::process::ExitCode;
 
 use audio::Target;
 
-const CLAUDE: &str = "com.anthropic.claudefordesktop";
-
 const HELP: &str = "\
-Lowers your music while Claude speaks, and while you talk back.
+Lowers your music while Claude or another app speaks, and while you talk back.
 
 Usage:
   undertone install [--dir FOLDER]   Put Undertone.app in ~/Applications, or FOLDER
@@ -30,15 +32,16 @@ Usage:
   undertone --version
   undertone --help
 
-Options for run, to listen to something other than Claude:
-  --bundle PREFIX   Apps whose bundle ID starts with PREFIX
-  --pid PID         One process
+Options for run, to ignore the apps chosen in the menu and listen to one thing:
+  --bundle ID   The app with this bundle ID
+  --pid PID     One process
 ";
 
 #[derive(Debug, PartialEq)]
 enum Cmd {
     Install(PathBuf),
-    Run(Target),
+    /// Listens to the apps chosen in the menu, unless given one target.
+    Run(Option<Target>),
     Version,
     Help,
 }
@@ -53,15 +56,16 @@ fn parse(args: &[String], bundled: bool) -> Result<Cmd, String> {
         Some(_) => args.next().unwrap_or_default(),
     };
     let mut folder = files::home("Applications");
-    let mut target = Target::BundlePrefix(CLAUDE.into());
+    let mut target = None;
     while let Some(flag) = args.next() {
         let mut value = || args.next().ok_or(format!("{flag} needs a value"));
         match (command, flag) {
             ("install", "--dir") => folder = value()?.into(),
-            ("run", "--bundle") => target = Target::BundlePrefix(value()?.into()),
+            ("run", "--bundle") => target = Some(Target::App(value()?.into())),
             ("run", "--pid") => {
                 let pid = value()?;
-                target = Target::Pid(pid.parse().map_err(|_| format!("{pid} isn't a process ID"))?);
+                let pid = pid.parse().map_err(|_| format!("{pid} isn't a process ID"))?;
+                target = Some(Target::Pid(pid));
             }
             _ => return Err(format!("unexpected argument {flag}")),
         }
@@ -82,7 +86,7 @@ fn install(folder: PathBuf) -> Result<(), String> {
     Ok(())
 }
 
-fn run(target: Target) -> Result<(), String> {
+fn run(target: Option<Target>) -> Result<(), String> {
     files::prepare();
     // Two copies would fight over the volume. The lock ends with the process.
     let lock = File::create(files::lock_path()).map_err(|e| format!("can't make a lock: {e}"))?;
@@ -126,15 +130,11 @@ mod tests {
 
     #[test]
     fn reads_the_command_line() {
-        let claude = || Cmd::Run(Target::BundlePrefix(CLAUDE.into()));
-        assert_eq!(p("", true), Ok(claude()), "opening the app runs it");
+        assert_eq!(p("", true), Ok(Cmd::Run(None)), "opening the app runs it");
         assert_eq!(p("", false), Ok(Cmd::Help), "a bare binary explains itself");
-        assert_eq!(p("run", false), Ok(claude()));
-        assert_eq!(p("--pid 42", true), Ok(Cmd::Run(Target::Pid(42))));
-        assert_eq!(
-            p("run --bundle com.x", false),
-            Ok(Cmd::Run(Target::BundlePrefix("com.x".into())))
-        );
+        assert_eq!(p("run", false), Ok(Cmd::Run(None)));
+        assert_eq!(p("--pid 42", true), Ok(Cmd::Run(Some(Target::Pid(42)))));
+        assert_eq!(p("run --bundle com.x", false), Ok(Cmd::Run(Some(Target::App("com.x".into())))));
         assert_eq!(p("install --dir /tmp/a", false), Ok(Cmd::Install("/tmp/a".into())));
         assert_eq!(p("--version", false), Ok(Cmd::Version));
         assert_eq!(p("--version", true), Ok(Cmd::Version));

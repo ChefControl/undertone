@@ -25,16 +25,20 @@ heard, including sounds that were ignored and how voice-like they were.
 
 | File | What it does |
 | --- | --- |
-| `audio.rs` | Listens to Claude and opens its microphone, through Core Audio |
+| `apps.rs` | The apps the menu offers, and which app a process belongs to |
+| `audio.rs` | Listens to apps and opens their microphone, through Core Audio |
 | `voice.rs` | Scores how much a sound is like a voice |
 | `duck.rs` | Decides when someone is talking and how loud the music should be |
 | `player.rs` | Controls Spotify and Apple Music |
 | `engine.rs` | Ties those together |
-| `app.rs` | The menu bar icon and menu |
+| `app.rs` | Runs the app and fills its menu |
+| `menu.rs` | The menu's rows, which take a click without closing it |
+| `icon.rs` | The menu bar icon |
 | `bundle.rs` | Builds `Undertone.app` from the binary |
 
 To add a music player that has a `sound volume` and `player state` in AppleScript,
-add it to `PLAYERS` in `player.rs`.
+add it to `PLAYERS` in `player.rs`. To offer another app to listen to, add its
+bundle ID to `VOICE_APPS` in `apps.rs`.
 
 Before opening a pull request, run:
 
@@ -44,10 +48,11 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
-## The demo
+## The demo and app icon
 
-`docs/demo.gif` is made from `design/demo.html`. Run `design/render.sh` to make it
-again. It needs Chrome, Node and ffmpeg.
+`docs/demo.gif` is made from `design/demo.html`, and `assets/Undertone.icns` from
+`design/icon.svg`. Run `design/render.sh` to make both again. It needs Chrome, Node
+and ffmpeg.
 
 ## Release
 
