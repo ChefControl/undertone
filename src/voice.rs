@@ -8,6 +8,9 @@ use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering::*};
 
 use earshot::Detector;
 
+use crate::files::log;
+use crate::words::{self, WordDetector};
+
 /// Over a second of audio at 48 kHz, so a slow tick loses nothing.
 const RING: usize = 1 << 16;
 
@@ -35,20 +38,28 @@ impl Ring {
     }
 }
 
-const RATE: f64 = 16_000.0;
+const RATE: f64 = words::RATE as f64;
 const FRAME: usize = 256;
 /// Fainter voices in the mic, about -40 dBFS, are probably across the room.
-pub const MIC_FAINT: f32 = 0.01;
+const MIC_FAINT: f32 = 0.01;
 /// An app's output has no background noise, so quiet speech counts too.
-pub const APP_FAINT: f32 = 0.003;
+const APP_FAINT: f32 = 0.003;
 /// The detector takes hiss for a voice until it has heard about 15 frames.
 const WARM_UP: u32 = 20;
+/// From this score on, a sound is worth checking for words.
+const MAYBE_VOICE: f32 = 0.5;
+/// How many frames the word detector listens to at a time.
+const WORD_FRAMES: u32 = (words::WINDOW / FRAME) as u32;
 
 pub struct VoiceDetector {
     /// Shared with the audio thread.
     pub ring: Arc<Ring>,
     faint: f32,
     detector: Box<Detector>,
+    /// Has the last say when there is one.
+    words: Option<WordDetector>,
+    /// Frames since something last sounded like a voice.
+    since_voice: u32,
     read: usize,
     /// Incoming samples per 16 kHz sample.
     ratio: f64,
@@ -62,11 +73,27 @@ pub struct VoiceDetector {
 }
 
 impl VoiceDetector {
-    pub fn new(rate: f64, faint: f32) -> Self {
+    /// For a microphone, which also picks up coughs, sniffs and the room. They
+    /// sound like a voice to the first detector, so a second one looks for words.
+    pub fn for_mic(rate: f64) -> Self {
+        let words = WordDetector::new()
+            .inspect_err(|e| log(&format!("mic: can't tell words from coughs: {e}")))
+            .ok();
+        VoiceDetector { words, ..VoiceDetector::new(rate, MIC_FAINT) }
+    }
+
+    /// For an app's output.
+    pub fn for_app(rate: f64) -> Self {
+        VoiceDetector::new(rate, APP_FAINT)
+    }
+
+    fn new(rate: f64, faint: f32) -> Self {
         VoiceDetector {
             ring: Arc::new(Ring::new()),
             faint,
             detector: Detector::default_boxed(),
+            words: None,
+            since_voice: u32::MAX,
             read: 0,
             ratio: (rate / RATE).max(1.0),
             phase: 0.0,
@@ -123,13 +150,19 @@ impl VoiceDetector {
             return None;
         }
         let loudest = self.frame.iter().fold(0f32, |m, s| m.max(s.abs()));
-        let score = self.detector.predict_f32(&self.frame);
-        self.frame.clear();
-        if self.warm_up > 0 {
-            self.warm_up -= 1;
-            return Some(0.0);
+        let mut score = self.detector.predict_f32(&self.frame);
+        if self.warm_up > 0 || loudest < self.faint {
+            score = 0.0;
         }
-        Some(if loudest >= self.faint { score } else { 0.0 })
+        self.warm_up = self.warm_up.saturating_sub(1);
+        if let Some(words) = &mut self.words {
+            let heard = words.feed(&self.frame);
+            self.since_voice =
+                if score >= MAYBE_VOICE { 0 } else { self.since_voice.saturating_add(1) };
+            score = if self.since_voice < WORD_FRAMES { heard } else { 0.0 };
+        }
+        self.frame.clear();
+        Some(score)
     }
 }
 
@@ -140,14 +173,14 @@ mod tests {
 
     /// Share of 16 ms frames judged to be talking.
     fn talking(rate: f64, samples: &[f32]) -> f64 {
-        let mut d = VoiceDetector::new(rate, MIC_FAINT);
+        let mut d = VoiceDetector::for_mic(rate);
         let scores: Vec<f32> = samples.iter().filter_map(|&s| d.feed(s)).collect();
         scores.iter().filter(|&&v| v >= 0.5).count() as f64 / scores.len() as f64
     }
 
     /// Whether the whole chain would ever lower the music.
     fn would_dip(rate: f64, samples: &[f32]) -> bool {
-        let mut d = VoiceDetector::new(rate, MIC_FAINT);
+        let mut d = VoiceDetector::for_mic(rate);
         let mut gate = SpeechGate::for_mic();
         let mut t = 10.0;
         samples.iter().filter_map(|&s| d.feed(s)).any(|score| {
@@ -157,7 +190,11 @@ mod tests {
     }
 
     fn say(rate: u32) -> Vec<f32> {
-        let path = std::env::temp_dir().join(format!("undertone-test-{rate}.wav"));
+        // Tests run side by side, so each gets its own file.
+        static CALLS: AtomicUsize = AtomicUsize::new(0);
+        let call = CALLS.fetch_add(1, Relaxed);
+        let path =
+            std::env::temp_dir().join(format!("undertone-test-{}-{call}.wav", std::process::id()));
         let ok = std::process::Command::new("say")
             .args(["-o", path.to_str().unwrap(), &format!("--data-format=LEI16@{rate}")])
             .arg("I was thinking we could make the music a little quieter while I talk.")
@@ -183,7 +220,7 @@ mod tests {
     /// Seconds until an app's side would lower the music, after two seconds of
     /// silence to start with, as in a session that's already open.
     fn app_dips_after(samples: &[f32]) -> Option<f64> {
-        let mut d = VoiceDetector::new(48_000.0, APP_FAINT);
+        let mut d = VoiceDetector::for_app(48_000.0);
         let mut gate = SpeechGate::for_app();
         let padded = std::iter::repeat_n(0.0, 96_000)
             .chain(samples.iter().copied())
@@ -281,9 +318,68 @@ mod tests {
         assert!(!would_dip(48_000.0, &typing), "typing {:.2}", talking(48_000.0, &typing));
     }
 
+    /// When the music would go down and come back up, in seconds.
+    fn dips(mut detector: VoiceDetector, mut gate: SpeechGate, samples: &[f32]) -> Vec<(f64, f64)> {
+        let mut dips = Vec::new();
+        let mut since = None;
+        for (i, block) in samples.chunks(1_440).enumerate() {
+            let t = i as f64 * 0.03;
+            detector.ring.push(block, 1);
+            let talking = gate.update_voice(10.0 + t, detector.poll().0);
+            match since {
+                None if talking => since = Some(t),
+                Some(from) if !talking => {
+                    dips.push((from, t));
+                    since = None;
+                }
+                _ => {}
+            }
+        }
+        dips.extend(since.map(|from| (from, samples.len() as f64 / 48_000.0)));
+        dips
+    }
+
+    #[test]
+    fn mic_side_hears_words_soon_enough() {
+        let mut samples = vec![0.0; 96_000];
+        samples.extend(say(48_000));
+        let first = samples.iter().position(|s| s.abs() > 0.01).unwrap() as f64 / 48_000.0;
+        let heard = dips(VoiceDetector::for_mic(48_000.0), SpeechGate::for_mic(), &samples);
+        let after = heard.first().expect("speech lowers the music").0 - first;
+        println!("INFO words noticed {after:.2}s after they start");
+        assert!((0.0..0.7).contains(&after), "{after:.2}s");
+        assert_eq!(heard.len(), 1, "stays low for the whole sentence: {heard:.2?}");
+    }
+
+    /// Checks real recordings, which are too personal to keep here. Put 48 kHz
+    /// mono 16-bit files in a folder: names starting with "noise" have only
+    /// coughs and the like, and the others have words.
+    ///
+    /// `UNDERTONE_CLIPS=folder cargo test recordings -- --ignored --nocapture`
+    #[test]
+    #[ignore = "needs recordings"]
+    fn tells_words_from_coughs_in_recordings() {
+        let folder = std::env::var("UNDERTONE_CLIPS").expect("UNDERTONE_CLIPS is set");
+        let mut wrong = Vec::new();
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|e| e != "wav") {
+                continue;
+            }
+            let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+            let samples = read_wav(&path);
+            let heard = dips(VoiceDetector::for_mic(48_000.0), SpeechGate::for_mic(), &samples);
+            println!("INFO {name}: {heard:.2?}");
+            if heard.is_empty() != name.starts_with("noise") {
+                wrong.push(name);
+            }
+        }
+        assert!(wrong.is_empty(), "INFO got these wrong: {wrong:?}");
+    }
+
     #[test]
     fn score_clears_when_the_audio_stops_coming() {
-        let mut d = VoiceDetector::new(48_000.0, APP_FAINT);
+        let mut d = VoiceDetector::for_app(48_000.0);
         d.score = 0.95;
         assert_eq!(d.poll().0, 0.95);
         (0..10).for_each(|_| _ = d.poll());
@@ -292,7 +388,7 @@ mod tests {
 
     #[test]
     fn ring_mixes_to_mono_and_survives_overflow() {
-        let mut d = VoiceDetector::new(48_000.0, MIC_FAINT);
+        let mut d = VoiceDetector::for_mic(48_000.0);
         d.ring.push(&[0.2, 0.4, -0.6, -0.2], 2);
         assert!((d.poll().1 - 0.4).abs() < 1e-6);
         d.ring.push(&vec![0.1; RING * 2], 1);

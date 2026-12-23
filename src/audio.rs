@@ -18,7 +18,7 @@ use objc2_core_foundation::{CFDictionary, CFString};
 use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString};
 
 use crate::apps;
-use crate::voice::{self, Ring, VoiceDetector};
+use crate::voice::{Ring, VoiceDetector};
 
 /// Whose processes to listen to.
 #[derive(Clone, Debug, PartialEq)]
@@ -265,7 +265,7 @@ impl Tap {
                 AudioHardwareCreateAggregateDevice(settings, NonNull::from(&mut this.device)),
             )?;
             let rate = sample_rate(this.device).ok_or("can't read the tap's sample rate")?;
-            let voice = this.voice.insert(VoiceDetector::new(rate, voice::APP_FAINT));
+            let voice = this.voice.insert(VoiceDetector::for_app(rate));
             check(
                 "Attaching the listener",
                 AudioDeviceCreateIOProcID(
@@ -333,8 +333,7 @@ fn device_name(device: AudioObjectID) -> String {
 impl Mic {
     fn open(device: AudioObjectID) -> Result<Mic, String> {
         let rate = sample_rate(device).ok_or("can't read its sample rate")?;
-        let mut this =
-            Mic { device, proc_id: None, voice: VoiceDetector::new(rate, voice::MIC_FAINT) };
+        let mut this = Mic { device, proc_id: None, voice: VoiceDetector::for_mic(rate) };
         unsafe {
             check(
                 "Opening the microphone",
