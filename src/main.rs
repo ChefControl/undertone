@@ -16,6 +16,7 @@ mod menu;
 mod player;
 mod settings;
 mod voice;
+mod words;
 
 use std::fs::File;
 use std::path::PathBuf;

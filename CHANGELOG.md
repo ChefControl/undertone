@@ -5,6 +5,10 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- Coughing, sniffing and clearing your throat no longer lower the music. Undertone
+  now waits until it hears words in your microphone, so the music drops slightly
+  later when you start talking.
+
 ## [0.2.0]
 
 - Listens to other apps too, several at once. Pick them under "Apps to listen to"

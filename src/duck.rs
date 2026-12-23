@@ -29,9 +29,11 @@ pub struct SpeechGate {
 }
 
 impl SpeechGate {
-    /// For the person talking. People pause to think, so it holds on longer.
+    /// For the person talking. Coughs, throat clearing and sniffs score up to
+    /// about 0.86, and words pass 0.9 within about 0.4 s. People pause to think,
+    /// so it holds on longer.
     pub fn for_mic() -> Self {
-        SpeechGate { hold: 1.6, ..SpeechGate::new() }
+        SpeechGate { start: 0.9, carry_on: 0.8, onset: 0.0, hold: 1.6, ..SpeechGate::new() }
     }
 
     /// For an app's output. Alerts and chimes score up to about 0.87, and

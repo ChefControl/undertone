@@ -81,8 +81,9 @@ Claude, ChatGPT and Speak selection for real. If an app doesn't work, please
 
 Undertone never records, stores or sends audio. Sound stays in memory for about a
 second while a small [voice detector](https://github.com/pykeio/earshot) on your
-Mac decides whether it's a voice. While Undertone is off, it doesn't listen at
-all. It makes no network connections.
+Mac decides whether it's a voice. For your microphone, the sound classifier that
+comes with macOS then tells words from coughs, also on your Mac. While Undertone
+is off, it doesn't listen at all. It makes no network connections.
 
 It keeps a log of when voices start and stop, how loud they were, and which
 microphone was used, but never what was said. It's in
@@ -95,7 +96,10 @@ microphone was used, but never what was said. It's in
   off "Lower music while I talk".
 - **Any voice counts:** someone else talking near your microphone lowers the music
   too.
-- **Very short replies** may end before Undertone is sure it's hearing a voice.
+- **Very short replies** may end before Undertone is sure it's hearing a voice. A
+  quiet "no" from you can go unnoticed too.
+- **When you talk**, the music drops a little under half a second after you start.
+  That's how long it takes to tell words from a cough.
 - **Other players**, including ones in a browser, aren't supported yet.
 
 ## How it works
@@ -103,7 +107,8 @@ microphone was used, but never what was said. It's in
 Claude doesn't announce when it starts speaking, so Undertone listens. It uses a
 [Core Audio process tap](https://developer.apple.com/documentation/coreaudio/capturing-system-audio-with-core-audio-taps)
 on each app you chose, so your music and your own voice aren't part of what it
-hears. For your side, it opens whichever microphone the app is using.
+hears. For your side, it opens whichever microphone the app is using, and ignores
+coughs, sniffs and throat clearing.
 
 macOS has its own voice detection for microphones. Undertone doesn't use it,
 because turning it on makes Bluetooth headphones go silent for about 1.5 seconds.

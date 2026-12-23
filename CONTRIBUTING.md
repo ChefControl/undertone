@@ -21,6 +21,13 @@ afplay some-speech.wav & open dist/Undertone.app --args --pid $!
 Quit any running copy first. The log in `~/Library/Logs/Undertone` shows what was
 heard, including sounds that were ignored and how voice-like they were.
 
+To check the microphone side against recordings of your own, put them in a folder
+as described at `tells_words_from_coughs_in_recordings` in `voice.rs`:
+
+```sh
+UNDERTONE_CLIPS=folder cargo test recordings -- --ignored --nocapture
+```
+
 ## The code
 
 | File | What it does |
@@ -28,6 +35,7 @@ heard, including sounds that were ignored and how voice-like they were.
 | `apps.rs` | The apps the menu offers, and which app a process belongs to |
 | `audio.rs` | Listens to apps and opens their microphone, through Core Audio |
 | `voice.rs` | Scores how much a sound is like a voice |
+| `words.rs` | Tells words from coughs in the microphone, with macOS's sound classifier |
 | `duck.rs` | Decides when someone is talking and how loud the music should be |
 | `player.rs` | Controls Spotify and Apple Music |
 | `engine.rs` | Ties those together |
